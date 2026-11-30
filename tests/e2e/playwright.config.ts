@@ -7,6 +7,9 @@ const webEnv = {
   NEXT_PUBLIC_API_URL: API_URL,
   NEXT_TELEMETRY_DISABLED: '1',
   NEXT_DIST_DIR: '.next-e2e',
+  // The landing page's buttons link each product to the other's site.
+  SAMAKIOS_PUBLIC_URL: SAMAKIOS_URL,
+  BLUEDATA_PUBLIC_URL: BLUEDATA_URL,
 };
 // Run Next's own binary from the app folder: no dependency on pnpm being on PATH.
 const nextDev = (port: number) => `node node_modules/next/dist/bin/next dev --port ${port}`;

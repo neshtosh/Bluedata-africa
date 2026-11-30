@@ -91,6 +91,12 @@ On this laptop you can also open <http://localhost:8080> (SamakiOS) and <http://
 restart). Run `urls` and send people the new address. A domain added to Cloudflare later
 (around 10 USD a year) gives fixed addresses and one sign-in for both apps.
 
+The landing page (shown at either address to anyone not signed in) has buttons for both
+products, so each app needs the other's address. `up` and `update` write the current tunnel
+addresses to `.env.pilot` (`SAMAKIOS_PUBLIC_URL`, `BLUEDATA_PUBLIC_URL`) and restart the two web
+apps when they change. After a reboot, run `.\infra\pilot\pilot.ps1 up` so the buttons point
+at the new addresses.
+
 ## Backups and restore
 
 - `backup` writes `pilot-<date>-<time>.dump` to `infra/pilot/backups` (the 14 newest are kept)

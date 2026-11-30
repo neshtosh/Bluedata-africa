@@ -99,6 +99,41 @@ function Get-TunnelUrl([string]$TunnelService) {
   return $null
 }
 
+function Write-PilotSetting([string]$Key, [string]$Value) {
+  # Replaces the KEY=... line (or adds it), leaving every other line, secrets included, as it is.
+  $lines = @(Get-Content $envFile)
+  $found = $false
+  $lines = $lines | ForEach-Object {
+    if ($_ -match "^\s*$Key\s*=") { $found = $true; "$Key=$Value" } else { $_ }
+  }
+  if (-not $found) { $lines = @($lines) + "$Key=$Value" }
+  Set-Content -Path $envFile -Value $lines -Encoding ascii
+}
+
+function Sync-ProductLinks {
+  # The landing page's buttons link to each product's public address. Quick-tunnel addresses
+  # change when the tunnels restart, so keep .env.pilot in step and restart the web apps (not
+  # the tunnels) when they change.
+  for ($i = 0; $i -lt 30 -and -not ((Get-TunnelUrl 'tunnel-samakios') -and (Get-TunnelUrl 'tunnel-bluedata')); $i++) {
+    Start-Sleep -Seconds 2
+  }
+  $wanted = @{
+    SAMAKIOS_PUBLIC_URL = Get-TunnelUrl 'tunnel-samakios'
+    BLUEDATA_PUBLIC_URL = Get-TunnelUrl 'tunnel-bluedata'
+  }
+  $changed = $false
+  foreach ($key in $wanted.Keys) {
+    if ($wanted[$key] -and (Read-PilotSetting $key) -ne $wanted[$key]) {
+      Write-PilotSetting $key $wanted[$key]
+      $changed = $true
+    }
+  }
+  if ($changed) {
+    Write-Output 'Tunnel addresses changed: restarting the web apps so the landing page links match...'
+    Invoke-Compose up -d samakios-web bluedata-web
+  }
+}
+
 function Show-Urls {
   $samakios = Get-TunnelUrl 'tunnel-samakios'
   $bluedata = Get-TunnelUrl 'tunnel-bluedata'
@@ -138,7 +173,7 @@ switch ($Command) {
     }
     Invoke-Compose up -d
     Write-Output 'Waiting for the tunnels to get their addresses...'
-    for ($i = 0; $i -lt 30 -and -not (Get-TunnelUrl 'tunnel-samakios'); $i++) { Start-Sleep -Seconds 2 }
+    Sync-ProductLinks
     Show-Urls
   }
 

@@ -28,6 +28,41 @@ async function registerOrganisation(page: Page, legalName: string): Promise<stri
   return new URL(page.url()).pathname.split('/').pop() ?? '';
 }
 
+test('signed-out visitors see one landing page for both products, with a button to each site', async ({
+  page,
+}) => {
+  for (const [here, there] of [
+    [SAMAKIOS_URL, BLUEDATA_URL],
+    [BLUEDATA_URL, SAMAKIOS_URL],
+  ] as const) {
+    await page.goto(`${here}/`);
+    await expect(
+      page.getByRole('heading', { level: 1, name: /Run your fish business/ }),
+    ).toBeVisible();
+    const onThisPage = page.getByRole('navigation', { name: 'On this page' });
+    for (const section of ['SamakiOS', 'BlueData Africa', "Who it's for", 'Benefits']) {
+      await expect(onThisPage.getByRole('link', { name: section })).toBeVisible();
+    }
+    // Each product's button opens its own site's sign-in, from either site.
+    const header = page.getByRole('banner');
+    const samakiosSite = here === SAMAKIOS_URL ? '' : SAMAKIOS_URL;
+    const bluedataSite = here === BLUEDATA_URL ? '' : BLUEDATA_URL;
+    const buttons = header.locator('a[href$="/sign-in"]');
+    await expect(buttons).toHaveCount(2);
+    await expect(buttons.nth(0)).toHaveAttribute('href', `${samakiosSite}/sign-in`);
+    await expect(buttons.nth(1)).toHaveAttribute('href', `${bluedataSite}/sign-in`);
+    // Crossing to the other product's site.
+    await page
+      .getByRole('main')
+      .getByRole('link', {
+        name: there === SAMAKIOS_URL ? 'Open SamakiOS' : 'Open BlueData Africa',
+      })
+      .first()
+      .click();
+    await expect(page).toHaveURL(`${there}/sign-in`);
+  }
+});
+
 test.describe.serial('platform journey', () => {
   let organisationId = '';
 

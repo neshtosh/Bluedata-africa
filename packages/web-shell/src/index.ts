@@ -8,6 +8,7 @@ export {
   type ApiProviderProps,
   type Session,
 } from './api.js';
+export { EcosystemLanding, type ProductLinks } from './ecosystem-landing.js';
 export { FullPageSpinner, OrganisationGate, SessionGate } from './gates.js';
 export {
   I18nProvider,

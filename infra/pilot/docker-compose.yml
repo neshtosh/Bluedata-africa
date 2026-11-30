@@ -107,6 +107,11 @@ services:
         # Empty: the browser calls /v1 on the app's own address, which the proxy sends to the API.
         NEXT_PUBLIC_API_URL: ''
     restart: unless-stopped
+    # The landing page links to both products' public addresses. Read at request time, so a new
+    # tunnel address only needs a restart (pilot.ps1 sets these from the tunnels).
+    environment: &product-links
+      SAMAKIOS_PUBLIC_URL: ${SAMAKIOS_PUBLIC_URL:-}
+      BLUEDATA_PUBLIC_URL: ${BLUEDATA_PUBLIC_URL:-}
 
   bluedata-web:
     image: blue-pilot-bluedata-web:local
@@ -117,6 +122,7 @@ services:
         APP: bluedata-web
         NEXT_PUBLIC_API_URL: ''
     restart: unless-stopped
+    environment: *product-links
 
   # One address per app: /v1/* goes to the API, everything else to the app.
   proxy:

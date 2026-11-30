@@ -1,27 +1,27 @@
-'use client';
+import { connection } from 'next/server';
+import { Home } from './home';
 
-import { FullPageSpinner, useSession } from '@blue/web-shell';
-import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
-import { lastOrganisation, PRODUCT } from './brand';
+/** Development defaults: the local dev servers (pnpm dev). */
+const DEV_LINKS = { samakios: 'http://localhost:3000', bluedata: 'http://localhost:3002' };
 
-/** Sends the user where they belong: sign-in, their organisation, or the organisations page. */
-export default function Home() {
-  const router = useRouter();
-  const session = useSession();
+/**
+ * Each product's public address, read on every request (not at build time): on the pilot the
+ * tunnel addresses change, and the pilot script restarts the web apps with the current ones.
+ */
+function linkFrom(value: string | undefined, fallback: string): string | null {
+  const configured = value?.trim().replace(/\/+$/, '');
+  if (configured) return configured;
+  return process.env.NODE_ENV === 'development' ? fallback : null;
+}
 
-  useEffect(() => {
-    if (session.status === 'signed-out') {
-      router.replace('/sign-in');
-    } else if (session.status === 'signed-in') {
-      const usable = session.me.organisations.filter(
-        (o) => o.membershipStatus === 'active' && o.products.includes(PRODUCT),
-      );
-      const remembered = lastOrganisation();
-      const target = usable.find((o) => o.organisation.id === remembered) ?? usable[0];
-      router.replace(target ? `/o/${target.organisation.id}` : '/organisations');
-    }
-  }, [session, router]);
-
-  return <FullPageSpinner />;
+export default async function Page() {
+  await connection();
+  return (
+    <Home
+      links={{
+        samakios: linkFrom(process.env.SAMAKIOS_PUBLIC_URL, DEV_LINKS.samakios),
+        bluedata: linkFrom(process.env.BLUEDATA_PUBLIC_URL, DEV_LINKS.bluedata),
+      }}
+    />
+  );
 }

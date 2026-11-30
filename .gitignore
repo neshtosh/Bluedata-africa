@@ -42,3 +42,5 @@ infra/terraform/**/terraform.tfvars
 
 # pilot backups (database dumps with real pilot data)
 infra/pilot/backups/
+# the pilot's demo sign-in (phone and password)
+infra/pilot/demo-account.txt
