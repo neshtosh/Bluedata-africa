@@ -22,6 +22,9 @@ Phone / browser ──HTTPS──► Cloudflare ──tunnel──► proxy (Cad
 - Turn on **BitLocker / Device encryption** (Settings → Privacy & security → Device encryption).
   The pilot database holds people's names and phone numbers.
 - Power settings: plugged in, **sleep: never**. The pilot is down whenever the laptop sleeps.
+- Docker Desktop → Settings → General → tick **Start Docker Desktop when you sign in**. After a
+  restart the pilot comes back by itself once Docker is running (the containers restart
+  automatically). `pilot.ps1` also starts Docker Desktop when it isn't running.
 
 All commands run from the repository folder in PowerShell.
 

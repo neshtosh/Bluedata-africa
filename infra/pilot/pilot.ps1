@@ -28,8 +28,17 @@ $envFile = Join-Path $here '.env.pilot'
 
 function Invoke-Compose {
   param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Arguments)
-  & docker compose -f $compose --env-file $envFile @Arguments
-  if ($LASTEXITCODE -ne 0) { throw "docker compose $($Arguments -join ' ') failed (exit $LASTEXITCODE)" }
+  # docker compose prints progress on stderr. Windows PowerShell 5.1 turns redirected stderr into
+  # errors, so judge success by the exit code only.
+  $previous = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    & docker compose -f $compose --env-file $envFile @Arguments
+    $code = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $previous
+  }
+  if ($code -ne 0) { throw "docker compose $($Arguments -join ' ') failed (exit $code)" }
 }
 
 function New-Secret([int]$Bytes = 32) {
@@ -47,8 +56,36 @@ function Read-PilotSetting([string]$Key) {
   return $null
 }
 
+function Test-Docker {
+  # Native stderr must not turn into a terminating error while probing (Windows PowerShell 5.1).
+  $previous = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    & docker info --format '{{.ServerVersion}}' *> $null
+    return $LASTEXITCODE -eq 0
+  } finally {
+    $ErrorActionPreference = $previous
+  }
+}
+
+# Docker Desktop doesn't always start after a reboot; start it and wait (up to 3 minutes), so
+# commands and the nightly backup work without anyone opening it first.
+function Confirm-Docker {
+  if (Test-Docker) { return }
+  $desktop = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
+  if (-not (Test-Path $desktop)) { throw 'Docker is not running and Docker Desktop was not found. Start Docker and try again.' }
+  Write-Output 'Docker Desktop is not running; starting it...'
+  Start-Process $desktop
+  for ($i = 0; $i -lt 60; $i++) {
+    Start-Sleep -Seconds 3
+    if (Test-Docker) { Write-Output 'Docker is ready.'; return }
+  }
+  throw 'Docker Desktop did not become ready within 3 minutes. Open it, wait until it says it is running, and try again.'
+}
+
 function Assert-Initialised {
   if (-not (Test-Path $envFile)) { throw "Run '.\infra\pilot\pilot.ps1 init' first." }
+  Confirm-Docker
 }
 
 function Get-TunnelUrl([string]$TunnelService) {
@@ -128,6 +165,8 @@ switch ($Command) {
     Assert-Initialised
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $name = "pilot-$stamp.dump"
+    # Right after Docker starts, the database may still be starting: wait until it is healthy.
+    Invoke-Compose up -d --wait postgres
     Invoke-Compose exec -T postgres pg_dump -U postgres -d blue -Fc -f "/backups/$name"
     $backupDir = Read-PilotSetting 'BACKUP_DIR'
     if (-not $backupDir) { $backupDir = './backups' }
