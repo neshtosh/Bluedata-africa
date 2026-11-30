@@ -51,8 +51,8 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-dvh bg-canvas lg:grid lg:grid-cols-[264px_minmax(0,1fr)]">
-      <aside className="hidden lg:sticky lg:top-0 lg:block lg:h-dvh lg:py-4 lg:pl-4">
+    <div className="min-h-dvh bg-canvas lg:grid lg:grid-cols-[264px_minmax(0,1fr)] print:block print:bg-white">
+      <aside className="hidden lg:sticky lg:top-0 lg:block lg:h-dvh lg:py-4 lg:pl-4 print:!hidden">
         {sidebar}
       </aside>
 
@@ -74,7 +74,7 @@ export function AppShell({
       ) : null}
 
       <div className="flex min-w-0 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 bg-canvas/85 px-4 backdrop-blur lg:px-8">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 bg-canvas/85 px-4 backdrop-blur lg:px-8 print:hidden">
           <button
             type="button"
             className="-ml-1 rounded-lg p-2 text-mist-600 hover:bg-mist-0 lg:hidden"

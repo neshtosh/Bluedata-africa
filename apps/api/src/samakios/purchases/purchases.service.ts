@@ -7,7 +7,6 @@ import type {
 import {
   batches,
   catalogueItems,
-  documentSequences,
   inventoryBalances,
   inventoryMovements,
   purchaseLines,
@@ -32,6 +31,7 @@ import {
   priceToMinor,
   type OrgSettings,
 } from '../shared/trading-rules.js';
+import { nextNumber } from '../shared/document-numbers.js';
 import { activeLocationId, defaultLocationId, sumKg } from './stock.js';
 
 type CreateInput = z.output<typeof CreatePurchaseSchema>;
@@ -476,33 +476,6 @@ async function offersOnOpenPurchases(tx: Transaction, offerIds: string[]): Promi
     .innerJoin(purchases, eq(purchases.id, purchaseLines.purchaseId))
     .where(and(inArray(purchaseLines.supplyRecordId, offerIds), ne(purchases.status, 'cancelled')));
   return new Set(rows.flatMap((r) => (r.id ? [r.id] : [])));
-}
-
-/**
- * Next document number for the organisation, per type and year: PO-2026-000001. The sequence
- * row is created on first use and incremented under its row lock, so numbers never repeat.
- */
-async function nextNumber(
-  tx: Transaction,
-  documentType: string,
-  prefix: string,
-  date: string,
-): Promise<string> {
-  const period = date.slice(0, 4);
-  const [row] = await tx
-    .insert(documentSequences)
-    .values({ organisationId: sql`app.current_org_id()`, documentType, period, nextValue: 2 })
-    .onConflictDoUpdate({
-      target: [
-        documentSequences.organisationId,
-        documentSequences.documentType,
-        documentSequences.period,
-      ],
-      set: { nextValue: sql`${documentSequences.nextValue} + 1` },
-    })
-    .returning({ value: sql<string>`${documentSequences.nextValue} - 1` });
-  if (!row) throw new Error('document sequence returned no row');
-  return `${prefix}-${period}-${String(row.value).padStart(6, '0')}`;
 }
 
 async function withLines(

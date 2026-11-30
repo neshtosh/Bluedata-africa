@@ -58,6 +58,14 @@ export const PERMISSIONS = {
     product: 'samakios',
     description: 'View stock on hand, batches and their cost',
   },
+  'samakios.sales.read': {
+    product: 'samakios',
+    description: 'View sales, invoices and margins',
+  },
+  'samakios.sales.manage': {
+    product: 'samakios',
+    description: 'Record sales and quotes, fulfil and cancel them (fulfilling takes stock)',
+  },
   'samakios.inventory.manage': {
     product: 'samakios',
     description: 'Record losses and stock counts, move stock, manage storage locations',

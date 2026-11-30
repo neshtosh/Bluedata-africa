@@ -14,6 +14,7 @@ import {
   inventoryBalances,
   inventoryMovements,
   purchases,
+  salesOrders,
   storageLocations,
 } from '@blue/database';
 import { newId, type Id } from '@blue/primitives';
@@ -122,6 +123,24 @@ export class InventoryService {
           ),
         );
 
+      const [sold] = await tx
+        .select({
+          count: sql<number>`count(*)::int`,
+          totalMinor: sql<string>`coalesce(sum(${salesOrders.totalMinor}), 0)::text`,
+          costMinor: sql<string>`coalesce(sum(${salesOrders.costMinor}), 0)::text`,
+        })
+        .from(salesOrders)
+        .where(
+          and(
+            eq(salesOrders.status, 'fulfilled'),
+            eq(salesOrders.currency, settings.currency),
+            gte(salesOrders.saleDate, daysBefore(settings.today, 6)),
+            lte(salesOrders.saleDate, settings.today),
+          ),
+        );
+      const salesTotal = BigInt(sold?.totalMinor ?? '0');
+      const salesCost = BigInt(sold?.costMinor ?? '0');
+
       const money = (minor: bigint) => formatMoney(minor, settings.currency, settings);
       return {
         currency: settings.currency,
@@ -136,6 +155,11 @@ export class InventoryService {
         purchasesLast7Days: {
           count: week?.count ?? 0,
           total: money(BigInt(week?.totalMinor ?? '0')),
+        },
+        salesLast7Days: {
+          count: sold?.count ?? 0,
+          total: money(salesTotal),
+          margin: money(salesTotal - salesCost),
         },
       };
     });

@@ -549,3 +549,185 @@ export const inventoryBalances = ops.table(
     tenantIsolationPolicy(t.organisationId),
   ],
 );
+
+/**
+ * Sale statuses (DATABASE.md §3.5). `quoted` is a quote or order not yet delivered; `fulfilled`
+ * means the stock left and the invoice was issued (a spot sale is fulfilled at once).
+ * `confirmed` is reserved for orders committed but delivered later (deliveries, 3.11).
+ */
+export const SALE_STATUSES = ['quoted', 'confirmed', 'fulfilled', 'cancelled'] as const;
+
+/** A sale to a buyer, from quote to fulfilment. Fulfilled sales are not edited. */
+export const salesOrders = ops.table(
+  'sales_orders',
+  {
+    id: idColumn(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id),
+    /** Per organisation and year, e.g. SO-2026-000042. */
+    number: text('number').notNull(),
+    partnerId: uuid('partner_id').notNull(),
+    saleDate: date('sale_date').notNull(),
+    status: text('status', { enum: SALE_STATUSES }).notNull().default('quoted'),
+    currency: char('currency', { length: 3 })
+      .notNull()
+      .references(() => currencies.code),
+    totalMinor: bigint('total_minor', { mode: 'bigint' }).notNull(),
+    /** When the buyer should pay, as agreed on the quote; copied to the invoice. */
+    dueDate: date('due_date'),
+    /** Cost of the stock that left, known once fulfilled (sum of allocation costs). */
+    costMinor: bigint('cost_minor', { mode: 'bigint' }),
+    notes: text('notes'),
+    fulfilledAt: timestamp('fulfilled_at', { withTimezone: true }),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    version: version(),
+  },
+  (t) => [
+    unique('sales_orders_org_id_key').on(t.organisationId, t.id),
+    unique('sales_orders_org_number_key').on(t.organisationId, t.number),
+    foreignKey({
+      name: 'sales_orders_partner_fk',
+      columns: [t.organisationId, t.partnerId],
+      foreignColumns: [tradingPartners.organisationId, tradingPartners.id],
+    }),
+    check('sales_orders_status_valid', oneOf(t.status, SALE_STATUSES)),
+    check('sales_orders_total_not_negative', sql`${t.totalMinor} >= 0`),
+    check(
+      'sales_orders_fulfilled_has_cost',
+      sql`(${t.status} = 'fulfilled') = (${t.fulfilledAt} is not null and ${t.costMinor} is not null)`,
+    ),
+    check(
+      'sales_orders_cancelled_at',
+      sql`(${t.status} = 'cancelled') = (${t.cancelledAt} is not null)`,
+    ),
+    index('sales_orders_org_status_date_idx').on(t.organisationId, t.status, t.saleDate),
+    index('sales_orders_org_partner_idx').on(t.organisationId, t.partnerId),
+    tenantIsolationPolicy(t.organisationId),
+  ],
+);
+
+/** What was sold: quantity as entered and in kg, price per entered unit, exact line total. */
+export const salesLines = ops.table(
+  'sales_lines',
+  {
+    id: idColumn(),
+    organisationId: uuid('organisation_id').notNull(),
+    salesOrderId: uuid('sales_order_id').notNull(),
+    lineNo: integer('line_no').notNull(),
+    catalogueItemId: uuid('catalogue_item_id').notNull(),
+    /** Sell from this batch only; otherwise the oldest stock of the item is used first. */
+    batchId: uuid('batch_id'),
+    quantity: numeric('quantity', { precision: 14, scale: 3 }).notNull(),
+    unitCode: text('unit_code')
+      .notNull()
+      .references(() => units.code),
+    quantityKg: numeric('quantity_kg', { precision: 14, scale: 3 }).notNull(),
+    unitPriceMinor: bigint('unit_price_minor', { mode: 'bigint' }).notNull(),
+    lineTotalMinor: bigint('line_total_minor', { mode: 'bigint' }).notNull(),
+    /** Cost of the kilograms allocated to this line, once fulfilled. */
+    costMinor: bigint('cost_minor', { mode: 'bigint' }),
+  },
+  (t) => [
+    unique('sales_lines_org_id_key').on(t.organisationId, t.id),
+    unique('sales_lines_order_line_no_key').on(t.salesOrderId, t.lineNo),
+    foreignKey({
+      name: 'sales_lines_order_fk',
+      columns: [t.organisationId, t.salesOrderId],
+      foreignColumns: [salesOrders.organisationId, salesOrders.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'sales_lines_item_fk',
+      columns: [t.organisationId, t.catalogueItemId],
+      foreignColumns: [catalogueItems.organisationId, catalogueItems.id],
+    }),
+    foreignKey({
+      name: 'sales_lines_batch_fk',
+      columns: [t.organisationId, t.batchId],
+      foreignColumns: [batches.organisationId, batches.id],
+    }),
+    check('sales_lines_quantity_positive', sql`${t.quantity} > 0 and ${t.quantityKg} > 0`),
+    check(
+      'sales_lines_money_not_negative',
+      sql`${t.unitPriceMinor} >= 0 and ${t.lineTotalMinor} >= 0 and (${t.costMinor} is null or ${t.costMinor} >= 0)`,
+    ),
+    tenantIsolationPolicy(t.organisationId),
+  ],
+);
+
+/**
+ * Which batches (and from where) each sale line was filled from, and what those kilograms cost.
+ * This is what makes a sale traceable to its catch and gives its margin.
+ */
+export const saleBatchAllocations = ops.table(
+  'sale_batch_allocations',
+  {
+    id: idColumn(),
+    organisationId: uuid('organisation_id').notNull(),
+    salesLineId: uuid('sales_line_id').notNull(),
+    batchId: uuid('batch_id').notNull(),
+    storageLocationId: uuid('storage_location_id').notNull(),
+    quantityKg: numeric('quantity_kg', { precision: 14, scale: 3 }).notNull(),
+    costMinor: bigint('cost_minor', { mode: 'bigint' }).notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'sale_batch_allocations_line_fk',
+      columns: [t.organisationId, t.salesLineId],
+      foreignColumns: [salesLines.organisationId, salesLines.id],
+    }),
+    foreignKey({
+      name: 'sale_batch_allocations_batch_fk',
+      columns: [t.organisationId, t.batchId],
+      foreignColumns: [batches.organisationId, batches.id],
+    }),
+    foreignKey({
+      name: 'sale_batch_allocations_location_fk',
+      columns: [t.organisationId, t.storageLocationId],
+      foreignColumns: [storageLocations.organisationId, storageLocations.id],
+    }),
+    check('sale_batch_allocations_positive', sql`${t.quantityKg} > 0 and ${t.costMinor} >= 0`),
+    index('sale_batch_allocations_org_line_idx').on(t.organisationId, t.salesLineId),
+    index('sale_batch_allocations_org_batch_idx').on(t.organisationId, t.batchId),
+    tenantIsolationPolicy(t.organisationId),
+  ],
+);
+
+/**
+ * Invoices are issued from fulfilled sales and never edited (the runtime role may not update or
+ * delete them). Numbered per organisation and year (INV-YYYY-NNNNNN). Tax authority references
+ * (eTIMS, EFRIS, EFD) arrive with those integrations.
+ */
+export const invoices = ops.table(
+  'invoices',
+  {
+    id: idColumn(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id),
+    number: text('number').notNull(),
+    salesOrderId: uuid('sales_order_id').notNull(),
+    issueDate: date('issue_date').notNull(),
+    dueDate: date('due_date'),
+    currency: char('currency', { length: 3 })
+      .notNull()
+      .references(() => currencies.code),
+    totalMinor: bigint('total_minor', { mode: 'bigint' }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('invoices_org_id_key').on(t.organisationId, t.id),
+    unique('invoices_org_number_key').on(t.organisationId, t.number),
+    unique('invoices_order_key').on(t.organisationId, t.salesOrderId),
+    foreignKey({
+      name: 'invoices_order_fk',
+      columns: [t.organisationId, t.salesOrderId],
+      foreignColumns: [salesOrders.organisationId, salesOrders.id],
+    }),
+    check('invoices_total_not_negative', sql`${t.totalMinor} >= 0`),
+    check('invoices_due_after_issue', sql`${t.dueDate} is null or ${t.dueDate} >= ${t.issueDate}`),
+    tenantIsolationPolicy(t.organisationId),
+  ],
+);

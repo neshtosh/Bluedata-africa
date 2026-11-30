@@ -143,6 +143,8 @@ export const StockSummarySchema = z.object({
   ),
   /** Confirmed purchases dated in the last 7 days (including today). */
   purchasesLast7Days: z.object({ count: z.number().int(), total: z.string() }),
+  /** Fulfilled sales dated in the last 7 days, with their gross margin. */
+  salesLast7Days: z.object({ count: z.number().int(), total: z.string(), margin: z.string() }),
 });
 export type StockSummary = z.infer<typeof StockSummarySchema>;
 

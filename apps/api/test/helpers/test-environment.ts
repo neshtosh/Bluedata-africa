@@ -23,7 +23,7 @@ export async function startTestEnvironment(): Promise<TestEnvironment> {
   ]);
   const config = loadConfig({
     NODE_ENV: 'test',
-    LOG_LEVEL: 'silent',
+    LOG_LEVEL: process.env.TEST_LOG_LEVEL ?? 'silent',
     DATABASE_RUNTIME_URL: database.runtimeUrl,
     VALKEY_URL: `redis://${valkey.getHost()}:${valkey.getMappedPort(6379)}`,
     OUTBOX_POLL_INTERVAL_MS: '100',

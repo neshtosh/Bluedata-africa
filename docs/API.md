@@ -101,8 +101,8 @@ Every endpoint declares: required permission key, required product entitlement (
 | Catch records | `GET/POST /catch-records` | coop/BMU/fisher orgs |
 | Harvest records | `GET/POST /harvest-records` | farm orgs |
 | Purchases | `GET/POST /purchases`, `POST /purchases/{id}/confirm`, `POST /purchases/{id}/cancel` — **built in 3.4**. `POST /purchases` with `receiveNow: true` (default) is a spot purchase received in one call. Planned: `PATCH /purchases/{id}` for drafts | Filters: `status`, `partnerId`, `from`, `to`. Confirm creates batches, receipt movements and balances; lines may take up a supply offer (`supplyRecordId`) |
-| Sales orders | `GET/POST /sales-orders`, `POST …/{id}/quote`, `/confirm`, `/fulfil`, `/cancel` | Fulfil allocates batches |
-| Invoices | `POST /sales-orders/{id}/invoices`, `GET /invoices`, `GET /invoices/{id}/pdf`, `POST /invoices/{id}/void` | Immutable after issue |
+| Sales | `GET/POST /sales`, `GET /sales/{id}`, `POST /sales/{id}/fulfil`, `POST /sales/{id}/cancel` — **built in 3.6**. `POST /sales` with `fulfilNow: true` (default) takes stock and issues the invoice in one call; otherwise it is a quote | Lines may name a `batchId`; the sale may name a `storageLocationId`; otherwise oldest catch first. 409 `INSUFFICIENT_STOCK`, `SALE_NOT_QUOTED`. Permissions `samakios.sales.read/manage` |
+| Invoices | Issued with the sale (in the sale's `invoice`); printable page in the app — **built in 3.6**. Planned: `GET /invoices`, server PDF, void/credit notes, tax-authority references | Immutable after issue (no UPDATE/DELETE for the runtime role) |
 | Payments | `GET/POST /payments`, `POST /payments/{id}/allocations`, `POST /payments/{id}/reverse` | Inbound/outbound, advances |
 | Expenses | `GET/POST /expenses`, `POST /expenses/{id}/reverse` | |
 | Storage locations | `GET/POST/PATCH /storage-locations` | |

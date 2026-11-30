@@ -21,10 +21,6 @@ import { useMembership } from './organisation-context';
 
 const NEXT_STEPS = [
   {
-    title: 'Sell and get paid',
-    detail: 'Sales from batches, invoices, mobile-money references and balances.',
-  },
-  {
     title: 'Payments, advances and expenses',
     detail: 'What you owe suppliers, what buyers owe you, and your margins.',
   },
@@ -62,6 +58,7 @@ export default function DashboardPage() {
   const itemName = (id: string) => items.data?.find((i) => i.id === id)?.name ?? '—';
   const hasStock = Boolean(stock.data && stock.data.items.length > 0);
   const week = stock.data?.purchasesLast7Days;
+  const sold = stock.data?.salesLast7Days;
 
   return (
     <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-6">
@@ -98,11 +95,11 @@ export default function DashboardPage() {
         <ActionCard
           tone="cyan"
           art="layers"
-          title="Supply"
-          description="Fish your suppliers have now or expect soon."
+          title="Sales"
+          description="Sell from stock, oldest catch first, and issue the invoice."
           action={
             <Button variant="onColor" size="sm" asChild>
-              <Link href={`${base}/supply`}>See offers</Link>
+              <Link href={`${base}/sales`}>Record sale</Link>
             </Button>
           }
         />
@@ -138,11 +135,20 @@ export default function DashboardPage() {
         />
         <KpiTile
           label="Sales · 7 days"
+          value={sold && sold.count > 0 ? grouped(sold.total) : null}
+          unit={currency}
+          footnote={
+            sold && sold.count > 0
+              ? `Margin ${currency} ${grouped(sold.margin)}`
+              : 'No sales this week'
+          }
+        />
+        <KpiTile
+          label="Owed to you"
           value={null}
           unit={currency}
-          footnote="No sales recorded yet"
+          footnote="Comes with payments (next)"
         />
-        <KpiTile label="Owed to you" value={null} unit={currency} footnote="No invoices yet" />
       </section>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">

@@ -1,0 +1,1 @@
+ALTER TABLE "ops"."sales_orders" ADD COLUMN "due_date" date;

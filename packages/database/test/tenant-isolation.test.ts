@@ -264,11 +264,12 @@ describe('privileges and catalogue checks', () => {
     );
   });
 
-  it('the stock ledger and batches are append-only for the runtime role', async () => {
+  it('the stock ledger, batches, invoices and sale allocations are append-only for the runtime role', async () => {
     const privileges = await db.execute<{ table: string; privilege: string; granted: boolean }>(
       sql`select t.name as table, p.name as privilege,
                  has_table_privilege('app_runtime', t.name, p.name) as granted
-          from unnest(array['ops.inventory_movements', 'ops.batches']) as t(name)
+          from unnest(array['ops.inventory_movements', 'ops.batches', 'ops.invoices',
+                            'ops.sale_batch_allocations']) as t(name)
           cross join unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) as p(name)`,
     );
     const granted = privileges.rows
@@ -280,6 +281,10 @@ describe('privileges and catalogue checks', () => {
       'ops.batches:SELECT',
       'ops.inventory_movements:INSERT',
       'ops.inventory_movements:SELECT',
+      'ops.invoices:INSERT',
+      'ops.invoices:SELECT',
+      'ops.sale_batch_allocations:INSERT',
+      'ops.sale_batch_allocations:SELECT',
     ]);
   });
 

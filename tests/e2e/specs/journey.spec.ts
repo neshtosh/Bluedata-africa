@@ -92,6 +92,22 @@ test.describe.serial('platform journey', () => {
     await expect(purchaseRow).toContainText('Received');
     await page.getByRole('link', { name: 'Inventory' }).click();
     await expect(page.getByRole('row', { name: /B-\d{4}-000001/ })).toContainText('40 kg');
+
+    // Sell 15 kg at 450 (bought at 320): stock drops, an invoice is issued, margin is shown.
+    await page.getByRole('link', { name: 'Sales' }).click();
+    await page.getByRole('button', { name: 'Record sale' }).click();
+    const saleForm = page.locator('form');
+    await saleForm.getByLabel('Quantity').fill('15');
+    await saleForm.getByLabel(/Price per kilogram/).fill('450');
+    await page.getByRole('button', { name: 'Record sale' }).click();
+    const saleRow = page.getByRole('row', { name: /SO-\d{4}-000001/ });
+    await expect(saleRow).toContainText(/INV-\d{4}-000001/);
+    await expect(saleRow).toContainText('KES 6,750.00');
+    await expect(saleRow).toContainText('1,950.00');
+    await saleRow.getByRole('link', { name: 'Invoice' }).click();
+    await expect(page.getByRole('heading', { name: /INV-\d{4}-000001/ })).toBeVisible();
+    await page.getByRole('link', { name: 'Inventory' }).click();
+    await expect(page.getByRole('row', { name: /B-\d{4}-000001/ })).toContainText('25 kg');
   });
 
   test('the same session opens BlueData without signing in again, and sign-out ends both', async ({
