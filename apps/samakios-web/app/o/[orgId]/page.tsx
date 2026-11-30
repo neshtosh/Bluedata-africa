@@ -64,6 +64,7 @@ export default function DashboardPage() {
   const hasStock = Boolean(stock.data && stock.data.items.length > 0);
   const week = stock.data?.purchasesLast7Days;
   const sold = stock.data?.salesLast7Days;
+  const owing = balances.data && balances.data.partners.length > 0 ? balances.data : null;
 
   return (
     <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-6">
@@ -150,16 +151,16 @@ export default function DashboardPage() {
         />
         <KpiTile
           label="Owed to you"
-          value={balances.data ? grouped(balances.data.receivable) : null}
+          // Nothing open with anyone yet: "no data", not a made-up zero.
+          value={owing ? grouped(owing.receivable) : null}
           unit={currency}
           footnote={
-            balances.data ? (
+            owing ? (
               <Link href={`${base}/payments`} className="hover:underline">
-                Overdue {currency} {grouped(balances.data.overdue)} · you owe{' '}
-                {grouped(balances.data.payable)}
+                Overdue {currency} {grouped(owing.overdue)} · you owe {grouped(owing.payable)}
               </Link>
             ) : (
-              'No figures yet'
+              'Nothing owed either way'
             )
           }
         />
