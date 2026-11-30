@@ -10,6 +10,7 @@ export {
 } from './api.js';
 export { EcosystemLanding, type ProductLinks } from './ecosystem-landing.js';
 export { FullPageSpinner, OrganisationGate, SessionGate } from './gates.js';
+export { GuidedTour, type TourStep } from './guided-tour.js';
 export {
   I18nProvider,
   LOCALES,

@@ -40,9 +40,13 @@ test('signed-out visitors see one landing page for both products, with a button 
       page.getByRole('heading', { level: 1, name: /Run your fish business/ }),
     ).toBeVisible();
     const onThisPage = page.getByRole('navigation', { name: 'On this page' });
-    for (const section of ['SamakiOS', 'BlueData Africa', "Who it's for", 'Benefits']) {
+    for (const section of ['Why', 'SamakiOS', 'Guided tour', 'BlueData Africa', 'Questions']) {
       await expect(onThisPage.getByRole('link', { name: section })).toBeVisible();
     }
+    // The guided tour moves between steps.
+    const tour = page.getByRole('tablist', { name: 'Steps of the SamakiOS tour' });
+    await tour.getByRole('tab', { name: /Sell and invoice/ }).click();
+    await expect(page.getByRole('tabpanel')).toContainText('Sales → Record sale');
     // Each product's button opens its own site's sign-in, from either site.
     const header = page.getByRole('banner');
     const samakiosSite = here === SAMAKIOS_URL ? '' : SAMAKIOS_URL;

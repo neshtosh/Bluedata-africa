@@ -18,9 +18,17 @@ export interface LandingSection {
   eyebrow?: ReactNode;
   title: ReactNode;
   lead?: ReactNode;
-  /** tiles: modules or principles; cards: audiences; checks: benefits; steps: numbered. */
-  kind: 'tiles' | 'cards' | 'checks' | 'steps';
+  /**
+   * tiles: modules or principles; cards: audiences; checks: benefits; steps: numbered;
+   * pairs: a problem (title) and how it is solved (description); faq: question and answer,
+   * expandable; custom: `body` only.
+   */
+  kind: 'tiles' | 'cards' | 'checks' | 'steps' | 'pairs' | 'faq' | 'custom';
   items: LandingItem[];
+  /** For `pairs`: the two labels, e.g. ['Today', 'With SamakiOS']. */
+  pairLabels?: [string, string];
+  /** For `custom`: the section's content (e.g. an interactive walkthrough). */
+  body?: ReactNode;
   /** Shown after the items, e.g. a legend. */
   extra?: ReactNode;
   /** Buttons under the section, e.g. "Open SamakiOS". */
@@ -208,6 +216,71 @@ function Items({ section }: { section: LandingSection }) {
           ))}
         </ul>
       );
+    case 'pairs': {
+      const [before, after] = section.pairLabels ?? ['Today', 'With it'];
+      return (
+        <div className="grid gap-4 md:grid-cols-2">
+          {section.items.map((item, index) => (
+            <div
+              key={index}
+              className={cn(
+                'flex flex-col overflow-hidden rounded-2xl',
+                onWhite ? 'border border-mist-100' : 'bg-white shadow-raised',
+              )}
+            >
+              <div className={cn('flex gap-3 p-5', onWhite ? 'bg-mist-25' : 'bg-white')}>
+                {item.icon ? <IconBubble>{item.icon}</IconBubble> : null}
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-danger-700">
+                    {before}
+                  </p>
+                  <h3 className="mt-1 text-[15px] font-semibold text-mist-900">{item.title}</h3>
+                </div>
+              </div>
+              <div className="flex flex-1 gap-3 border-t border-mist-100 bg-teal-50/60 p-5">
+                <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-teal-100 text-teal-700">
+                  <IconCheck className="size-3.5" />
+                </span>
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-teal-700">
+                    {after}
+                  </p>
+                  <p className="mt-1 text-[13.5px] leading-6 text-mist-700">{item.description}</p>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    }
+    case 'faq':
+      // Native <details>: expandable without script, and readable by screen readers.
+      return (
+        <div className="grid gap-3 lg:grid-cols-2">
+          {section.items.map((item, index) => (
+            <details
+              key={index}
+              className={cn(
+                'group rounded-2xl p-5 open:shadow-raised',
+                onWhite ? 'border border-mist-100 bg-mist-25' : 'bg-white shadow-raised',
+              )}
+            >
+              <summary className="flex cursor-pointer list-none items-start justify-between gap-4 text-[15px] font-semibold text-mist-900 [&::-webkit-details-marker]:hidden">
+                {item.title}
+                <span
+                  aria-hidden
+                  className="mt-0.5 text-[18px] leading-none text-accent transition-transform group-open:rotate-45"
+                >
+                  +
+                </span>
+              </summary>
+              <div className="mt-3 text-[13.5px] leading-6 text-mist-600">{item.description}</div>
+            </details>
+          ))}
+        </div>
+      );
+    case 'custom':
+      return <>{section.body}</>;
     case 'steps':
       return (
         <ol className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
