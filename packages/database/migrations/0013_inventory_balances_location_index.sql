@@ -1,0 +1,1 @@
+CREATE INDEX "inventory_balances_org_location_idx" ON "ops"."inventory_balances" USING btree ("organisation_id","storage_location_id");

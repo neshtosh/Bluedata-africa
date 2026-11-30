@@ -64,6 +64,8 @@ export const CreatePurchaseSchema = z.strictObject({
    * as a draft and confirmed when the fish arrives.
    */
   receiveNow: z.boolean().default(true),
+  /** Where the fish goes when received. Defaults to the organisation's default location. */
+  storageLocationId: Uuid.optional(),
   location: Text(160).optional(),
   notes: Text(1000).optional(),
   lines: z
@@ -82,6 +84,12 @@ export type CreatePurchase = z.input<typeof CreatePurchaseSchema>;
 
 /** Confirm (receive) or cancel a draft: send the version you last read. */
 export const PurchaseActionSchema = z.strictObject({ version: z.number().int().positive() });
+
+/** Receive a draft: optionally into a specific storage location (default otherwise). */
+export const ConfirmPurchaseSchema = z.strictObject({
+  version: z.number().int().positive(),
+  storageLocationId: Uuid.optional(),
+});
 
 export const ListPurchasesQuerySchema = z.object({
   status: z.enum(PURCHASE_STATUSES).optional(),
@@ -102,7 +110,10 @@ export const BatchSchema = z.object({
   catchOrHarvestDate: IsoDate,
   receivedOn: IsoDate,
   quantityKgReceived: z.string(),
+  /** Total on hand across all storage locations. */
   quantityKgOnHand: z.string(),
+  /** Where the stock is: kg per storage location (locations with stock only). */
+  locations: z.array(z.object({ storageLocationId: Uuid, quantityKg: z.string() })),
   cost: z.string(),
   /** cost / kg received, rounded to the currency's minor unit (display only). */
   costPerKg: z.string(),
@@ -134,3 +145,129 @@ export const StockSummarySchema = z.object({
   purchasesLast7Days: z.object({ count: z.number().int(), total: z.string() }),
 });
 export type StockSummary = z.infer<typeof StockSummarySchema>;
+
+// --- Storage locations, losses, counts and transfers (3.5) ---
+
+export const STORAGE_KINDS = ['cold_room', 'freezer', 'ambient', 'ice_box', 'vehicle'] as const;
+export type StorageKind = (typeof STORAGE_KINDS)[number];
+export const LOSS_REASONS = [
+  'spoilage',
+  'rejection',
+  'damage',
+  'theft',
+  'shrinkage_drying',
+  'weighing_variance',
+  'other',
+] as const;
+export type LossReason = (typeof LOSS_REASONS)[number];
+export const MOVEMENT_TYPES = [
+  'receipt',
+  'sale_issue',
+  'transfer_out',
+  'transfer_in',
+  'processing_in',
+  'processing_out',
+  'adjustment_gain',
+  'adjustment_loss',
+  'loss',
+] as const;
+export type MovementType = (typeof MOVEMENT_TYPES)[number];
+
+export const StorageLocationSchema = z.object({
+  id: Uuid,
+  name: z.string(),
+  kind: z.enum(STORAGE_KINDS),
+  isDefault: z.boolean(),
+  archived: z.boolean(),
+  /** Kilograms currently stored here. */
+  quantityKg: z.string(),
+  version: z.number().int(),
+});
+export type StorageLocation = z.infer<typeof StorageLocationSchema>;
+
+const LocationName = z.string().trim().min(1).max(80);
+
+export const CreateStorageLocationSchema = z.strictObject({
+  name: LocationName,
+  kind: z.enum(STORAGE_KINDS),
+  /** Make this where purchases are received by default. */
+  isDefault: z.boolean().default(false),
+});
+
+export const UpdateStorageLocationSchema = z.strictObject({
+  version: z.number().int().positive(),
+  name: LocationName.optional(),
+  kind: z.enum(STORAGE_KINDS).optional(),
+  /** Only `true`: to change the default, make another location the default. */
+  isDefault: z.literal(true).optional(),
+  archived: z.boolean().optional(),
+});
+
+/** Positive kilograms, up to the gram. */
+export const Kilograms = z
+  .string()
+  .trim()
+  .regex(/^\d{1,10}(\.\d{1,3})?$/, 'Use a number of kilograms like 12.5')
+  .refine((value) => Number(value) > 0, 'Must be more than 0 kg');
+
+/** Kilograms that may be zero (a count can find nothing left). */
+export const KilogramsOrZero = z
+  .string()
+  .trim()
+  .regex(/^\d{1,10}(\.\d{1,3})?$/, 'Use a number of kilograms like 12.5');
+
+const Note = z.string().trim().min(1).max(500);
+
+/**
+ * A stock adjustment on one batch in one location:
+ * - `loss`: fish lost (spoiled, rejected, damaged, stolen, dried out...), with a reason;
+ * - `count`: what a physical count found; the difference is recorded as a gain or loss, and a
+ *   note explaining it is required.
+ */
+export const AdjustStockSchema = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('loss'),
+    batchId: Uuid,
+    storageLocationId: Uuid,
+    quantityKg: Kilograms,
+    reason: z.enum(LOSS_REASONS),
+    note: Note.optional(),
+  }),
+  z.strictObject({
+    type: z.literal('count'),
+    batchId: Uuid,
+    storageLocationId: Uuid,
+    countedKg: KilogramsOrZero,
+    note: Note,
+  }),
+]);
+export type AdjustStock = z.input<typeof AdjustStockSchema>;
+
+export const TransferStockSchema = z
+  .strictObject({
+    batchId: Uuid,
+    fromLocationId: Uuid,
+    toLocationId: Uuid,
+    quantityKg: Kilograms,
+    note: Note.optional(),
+  })
+  .refine((t) => t.fromLocationId !== t.toLocationId, {
+    message: 'Choose a different location to move to',
+    path: ['toLocationId'],
+  });
+export type TransferStock = z.input<typeof TransferStockSchema>;
+
+export const StockMovementSchema = z.object({
+  id: Uuid,
+  batchId: Uuid,
+  storageLocationId: Uuid,
+  type: z.enum(MOVEMENT_TYPES),
+  /** Signed: positive into stock, negative out. */
+  quantityKg: z.string(),
+  lossReason: z.enum(LOSS_REASONS).nullable(),
+  note: z.string().nullable(),
+  referenceType: z.string(),
+  referenceId: Uuid,
+  occurredAt: z.iso.datetime({ offset: true }),
+});
+export type StockMovement = z.infer<typeof StockMovementSchema>;

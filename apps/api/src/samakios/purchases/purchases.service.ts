@@ -16,7 +16,7 @@ import {
   tradingPartners,
   type Transaction,
 } from '@blue/database';
-import { add, formatFixed, lineTotal, newId, parseFixed, type Id } from '@blue/primitives';
+import { lineTotal, newId, type Id } from '@blue/primitives';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gte, inArray, lte, ne, sql, type SQL } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -32,6 +32,7 @@ import {
   priceToMinor,
   type OrgSettings,
 } from '../shared/trading-rules.js';
+import { activeLocationId, defaultLocationId, sumKg } from './stock.js';
 
 type CreateInput = z.output<typeof CreatePurchaseSchema>;
 type ListQuery = z.output<typeof ListPurchasesQuerySchema>;
@@ -258,13 +259,20 @@ export class PurchasesService {
       });
 
       const final = input.receiveNow
-        ? await this.receive(tx, purchase, lines, purchaseDate, settings)
+        ? await this.receive(
+            tx,
+            purchase,
+            lines,
+            purchaseDate,
+            settings,
+            await receivingLocation(tx, input.storageLocationId),
+          )
         : purchase;
       return (await withLines(tx, [final], settings))[0] as Purchase;
     });
   }
 
-  confirm(purchaseId: Id, version: number): Promise<Purchase> {
+  confirm(purchaseId: Id, version: number, storageLocationId?: string): Promise<Purchase> {
     return this.tenantDb.inTenant(async (tx) => {
       const settings = await orgSettings(tx);
       const purchase = await lockDraft(tx, purchaseId, version, 'confirm');
@@ -273,7 +281,14 @@ export class PurchasesService {
         .from(purchaseLines)
         .where(eq(purchaseLines.purchaseId, purchaseId))
         .orderBy(asc(purchaseLines.lineNo));
-      const final = await this.receive(tx, purchase, lines, settings.today, settings);
+      const final = await this.receive(
+        tx,
+        purchase,
+        lines,
+        settings.today,
+        settings,
+        await receivingLocation(tx, storageLocationId),
+      );
       return (await withLines(tx, [final], settings))[0] as Purchase;
     });
   }
@@ -319,6 +334,7 @@ export class PurchasesService {
     lines: LineRow[],
     receivedOn: string,
     settings: OrgSettings,
+    locationId: string,
   ): Promise<PurchaseRow> {
     const offerIds = lines.flatMap((l) => (l.supplyRecordId ? [l.supplyRecordId] : []));
     const offers = offerIds.length
@@ -365,6 +381,7 @@ export class PurchasesService {
         id: newId(),
         organisationId: purchase.organisationId,
         batchId,
+        storageLocationId: locationId,
         movementType: 'receipt',
         quantityKg: line.quantityKg,
         referenceType: 'purchase',
@@ -373,6 +390,7 @@ export class PurchasesService {
       await tx.insert(inventoryBalances).values({
         organisationId: purchase.organisationId,
         batchId,
+        storageLocationId: locationId,
         quantityKg: line.quantityKg,
       });
     }
@@ -393,7 +411,13 @@ export class PurchasesService {
       action: 'purchase.confirmed',
       entityType: 'purchase',
       entityId: purchase.id as Id,
-      changes: { number: purchase.number, receivedOn, batches: batchNumbers, offers: offerIds },
+      changes: {
+        number: purchase.number,
+        receivedOn,
+        storageLocationId: locationId,
+        batches: batchNumbers,
+        offers: offerIds,
+      },
     });
     await this.outbox.enqueue(tx, {
       eventType: 'purchase.confirmed',
@@ -536,8 +560,9 @@ async function withLines(
   });
 }
 
-/** Exact sum of kilogram strings, normalised ("46.250" + "3" → "49.25"). */
-export function sumKg(values: string[]): string {
-  const total = values.reduce((sum, kg) => add(sum, parseFixed(kg, 3)), parseFixed('0', 3));
-  return normaliseDecimal(formatFixed(total));
+/** The chosen storage location (must be active), or the organisation's default. */
+function receivingLocation(tx: Transaction, storageLocationId: string | undefined) {
+  return storageLocationId
+    ? activeLocationId(tx, storageLocationId, 'storageLocationId')
+    : defaultLocationId(tx);
 }

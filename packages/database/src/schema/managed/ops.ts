@@ -400,6 +400,46 @@ export const batches = ops.table(
   ],
 );
 
+export const STORAGE_KINDS = ['cold_room', 'freezer', 'ambient', 'ice_box', 'vehicle'] as const;
+
+/**
+ * Where stock is kept: a cold room, freezer, store, ice box or vehicle. One per organisation is
+ * the default (created as "Main store" when first needed); purchases are received into it unless
+ * another is chosen. Branches arrive later (`branch_id`).
+ */
+export const storageLocations = ops.table(
+  'storage_locations',
+  {
+    id: idColumn(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id),
+    name: text('name').notNull(),
+    kind: text('kind', { enum: STORAGE_KINDS }).notNull(),
+    isDefault: boolean('is_default').notNull().default(false),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    version: version(),
+  },
+  (t) => [
+    unique('storage_locations_org_id_key').on(t.organisationId, t.id),
+    uniqueIndex('storage_locations_org_name_key')
+      .on(t.organisationId, t.name)
+      .where(sql`${t.archivedAt} is null`),
+    // At most one default per organisation, and never an archived one.
+    uniqueIndex('storage_locations_org_default_key')
+      .on(t.organisationId)
+      .where(sql`${t.isDefault}`),
+    check('storage_locations_kind_valid', oneOf(t.kind, STORAGE_KINDS)),
+    check(
+      'storage_locations_default_active',
+      sql`not (${t.isDefault} and ${t.archivedAt} is not null)`,
+    ),
+    tenantIsolationPolicy(t.organisationId),
+  ],
+);
+
 export const MOVEMENT_TYPES = [
   'receipt',
   'sale_issue',
@@ -416,15 +456,30 @@ export const MOVEMENT_TYPES = [
  * The stock ledger: every change to a batch's kilograms, signed (+ in, - out). Append-only:
  * the runtime role may insert and read but never update or delete (custom migration).
  */
+export const LOSS_REASONS = [
+  'spoilage',
+  'rejection',
+  'damage',
+  'theft',
+  'shrinkage_drying',
+  'weighing_variance',
+  'other',
+] as const;
+
 export const inventoryMovements = ops.table(
   'inventory_movements',
   {
     id: idColumn(),
     organisationId: uuid('organisation_id').notNull(),
     batchId: uuid('batch_id').notNull(),
+    storageLocationId: uuid('storage_location_id').notNull(),
     movementType: text('movement_type', { enum: MOVEMENT_TYPES }).notNull(),
     quantityKg: numeric('quantity_kg', { precision: 14, scale: 3 }).notNull(),
-    /** The source document, e.g. ('purchase', purchase id). */
+    /** Why stock was lost (movement_type = 'loss' only). */
+    lossReason: text('loss_reason', { enum: LOSS_REASONS }),
+    /** What the person recorded, e.g. "fridge failed overnight". Required for adjustments. */
+    note: text('note'),
+    /** The source document, e.g. ('purchase', purchase id) or ('adjustment', movement id). */
     referenceType: text('reference_type').notNull(),
     referenceId: uuid('reference_id').notNull(),
     occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
@@ -435,8 +490,27 @@ export const inventoryMovements = ops.table(
       columns: [t.organisationId, t.batchId],
       foreignColumns: [batches.organisationId, batches.id],
     }),
+    foreignKey({
+      name: 'inventory_movements_location_fk',
+      columns: [t.organisationId, t.storageLocationId],
+      foreignColumns: [storageLocations.organisationId, storageLocations.id],
+    }),
     check('inventory_movements_type_valid', oneOf(t.movementType, MOVEMENT_TYPES)),
     check('inventory_movements_not_zero', sql`${t.quantityKg} <> 0`),
+    // Losses always say why; nothing else carries a loss reason.
+    check(
+      'inventory_movements_loss_reason',
+      sql`(${t.movementType} = 'loss') = (${t.lossReason} is not null)`,
+    ),
+    check(
+      'inventory_movements_loss_reason_valid',
+      sql`${t.lossReason} is null or ${oneOf(t.lossReason, LOSS_REASONS)}`,
+    ),
+    // Direction follows the type: receipts and gains add stock; issues, losses and transfers out remove it.
+    check(
+      'inventory_movements_sign',
+      sql`case when ${t.movementType} in ('receipt', 'transfer_in', 'processing_in', 'adjustment_gain') then ${t.quantityKg} > 0 else ${t.quantityKg} < 0 end`,
+    ),
     index('inventory_movements_org_batch_idx').on(t.organisationId, t.batchId),
     index('inventory_movements_org_time_idx').on(t.organisationId, t.occurredAt),
     tenantIsolationPolicy(t.organisationId),
@@ -444,26 +518,34 @@ export const inventoryMovements = ops.table(
 );
 
 /**
- * Kilograms on hand per batch, kept in step with the ledger in the same transaction.
- * The CHECK makes overselling impossible even under concurrency (rows are locked on change).
- * Storage locations arrive later; until then a batch has one balance.
+ * Kilograms on hand per batch and storage location, kept in step with the ledger in the same
+ * transaction. The CHECK makes overselling impossible even under concurrency (rows are locked
+ * on change).
  */
 export const inventoryBalances = ops.table(
   'inventory_balances',
   {
     organisationId: uuid('organisation_id').notNull(),
-    batchId: uuid('batch_id').primaryKey(),
+    batchId: uuid('batch_id').notNull(),
+    storageLocationId: uuid('storage_location_id').notNull(),
     quantityKg: numeric('quantity_kg', { precision: 14, scale: 3 }).notNull(),
     updatedAt: updatedAt(),
   },
   (t) => [
+    primaryKey({ columns: [t.batchId, t.storageLocationId] }),
     foreignKey({
       name: 'inventory_balances_batch_fk',
       columns: [t.organisationId, t.batchId],
       foreignColumns: [batches.organisationId, batches.id],
     }),
+    foreignKey({
+      name: 'inventory_balances_location_fk',
+      columns: [t.organisationId, t.storageLocationId],
+      foreignColumns: [storageLocations.organisationId, storageLocations.id],
+    }),
     check('inventory_balances_not_negative', sql`${t.quantityKg} >= 0`),
     index('inventory_balances_org_idx').on(t.organisationId),
+    index('inventory_balances_org_location_idx').on(t.organisationId, t.storageLocationId),
     tenantIsolationPolicy(t.organisationId),
   ],
 );

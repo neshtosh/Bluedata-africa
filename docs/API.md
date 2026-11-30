@@ -107,7 +107,7 @@ Every endpoint declares: required permission key, required product entitlement (
 | Expenses | `GET/POST /expenses`, `POST /expenses/{id}/reverse` | |
 | Storage locations | `GET/POST/PATCH /storage-locations` | |
 | Batches | `GET /inventory/batches` — **built in 3.4** (on hand, received, cost, cost per kg, purchase). Planned: `GET /batches/{id}` with lineage and movements | Filters: `catalogueItemId`, `inStock` (default true) |
-| Inventory | `GET /inventory/summary` — **built in 3.4** (kg and cost on hand per item, purchases in the last 7 days). Planned: `GET /inventory/balances` (by item, location, batch), `GET /inventory/movements`, `POST /inventory/transfers`, `POST /inventory/adjustments`, `POST /inventory/losses` | Adjustments/losses need reason; above threshold need approval permission |
+| Inventory | `GET /inventory/summary`, `GET /inventory/batches` (now with kg per location), `GET /inventory/batches/{id}/movements`, `POST /inventory/adjustments` (`type: loss` with `reason`, or `type: count` with `countedKg` and `note`), `POST /inventory/transfers`, `GET/POST /inventory/locations`, `PATCH /inventory/locations/{id}` — **built in 3.5** | Reads need `samakios.inventory.read`; changes `samakios.inventory.manage`. 409 `INSUFFICIENT_STOCK`, `LOCATION_IS_DEFAULT`, `LOCATION_NOT_EMPTY`, `LOCATION_NAME_TAKEN`. Approval thresholds for large adjustments: planned |
 | Vehicles | `GET/POST/PATCH /vehicles` | |
 | Consignments | `GET/POST /consignments` | |
 | Deliveries | `GET/POST /deliveries`, `POST …/{id}/dispatch`, `/confirm-delivery`, `/fail`, `GET …/{id}/events` | Confirm with delivered kg and proof document |

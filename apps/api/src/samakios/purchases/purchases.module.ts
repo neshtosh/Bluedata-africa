@@ -1,6 +1,10 @@
 import {
   endpoints,
+  type AdjustStockSchema,
   type CreatePurchaseSchema,
+  type CreateStorageLocationSchema,
+  type TransferStockSchema,
+  type UpdateStorageLocationSchema,
   type ListBatchesQuerySchema,
   type ListPurchasesQuerySchema,
 } from '@blue/contracts';
@@ -42,9 +46,10 @@ export class PurchasesController {
   confirm(
     @Param(new ZodValidationPipe(endpoints.purchases.confirm.params))
     params: { purchaseId: string },
-    @Body(new ZodValidationPipe(endpoints.purchases.confirm.body)) body: { version: number },
+    @Body(new ZodValidationPipe(endpoints.purchases.confirm.body))
+    body: { version: number; storageLocationId?: string },
   ) {
-    return this.purchases.confirm(params.purchaseId as Id, body.version);
+    return this.purchases.confirm(params.purchaseId as Id, body.version, body.storageLocationId);
   }
 
   @RequirePermission('samakios.purchases.manage', SAMAKIOS)
@@ -75,6 +80,58 @@ export class InventoryController {
   @Endpoint(endpoints.inventory.summary)
   summary() {
     return this.inventory.summary();
+  }
+
+  @RequirePermission('samakios.inventory.read', SAMAKIOS)
+  @Endpoint(endpoints.inventory.movements)
+  movements(
+    @Param(new ZodValidationPipe(endpoints.inventory.movements.params)) params: { batchId: string },
+  ) {
+    return this.inventory.movements(params.batchId as Id);
+  }
+
+  @RequirePermission('samakios.inventory.manage', SAMAKIOS)
+  @Endpoint(endpoints.inventory.adjust)
+  adjust(
+    @Body(new ZodValidationPipe(endpoints.inventory.adjust.body))
+    body: z.output<typeof AdjustStockSchema>,
+  ) {
+    return this.inventory.adjust(body);
+  }
+
+  @RequirePermission('samakios.inventory.manage', SAMAKIOS)
+  @Endpoint(endpoints.inventory.transfer)
+  transfer(
+    @Body(new ZodValidationPipe(endpoints.inventory.transfer.body))
+    body: z.output<typeof TransferStockSchema>,
+  ) {
+    return this.inventory.transfer(body);
+  }
+
+  @RequirePermission('samakios.inventory.read', SAMAKIOS)
+  @Endpoint(endpoints.inventory.locations)
+  locations() {
+    return this.inventory.locations();
+  }
+
+  @RequirePermission('samakios.inventory.manage', SAMAKIOS)
+  @Endpoint(endpoints.inventory.createLocation)
+  createLocation(
+    @Body(new ZodValidationPipe(endpoints.inventory.createLocation.body))
+    body: z.output<typeof CreateStorageLocationSchema>,
+  ) {
+    return this.inventory.createLocation(body);
+  }
+
+  @RequirePermission('samakios.inventory.manage', SAMAKIOS)
+  @Endpoint(endpoints.inventory.updateLocation)
+  updateLocation(
+    @Param(new ZodValidationPipe(endpoints.inventory.updateLocation.params))
+    params: { locationId: string },
+    @Body(new ZodValidationPipe(endpoints.inventory.updateLocation.body))
+    body: z.output<typeof UpdateStorageLocationSchema>,
+  ) {
+    return this.inventory.updateLocation(params.locationId as Id, body);
   }
 }
 

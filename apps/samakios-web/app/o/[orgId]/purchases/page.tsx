@@ -5,6 +5,7 @@ import {
   type CatalogueItem,
   type Purchase,
   type PurchaseStatus,
+  type StorageLocation,
   type SupplyRecord,
   type TradingPartner,
   type Vocabulary,
@@ -96,6 +97,11 @@ function Purchases() {
         query: { role: 'supplier', includeArchived: 'true' },
       }),
   });
+  const locations = useQuery({
+    queryKey: ['orgs', orgId, 'inventory', 'locations'],
+    queryFn: () => api.call(endpoints.inventory.locations, { params: { orgId } }),
+    enabled: canManage,
+  });
   const offers = useQuery({
     queryKey: ['orgs', orgId, 'supply', { state: 'open' }],
     queryFn: () => api.call(endpoints.supply.list, { params: { orgId }, query: { state: 'open' } }),
@@ -157,6 +163,7 @@ function Purchases() {
           suppliers={activeSuppliers}
           items={activeItems}
           offers={offers.data ?? []}
+          locations={(locations.data ?? []).filter((l) => !l.archived)}
           initialOfferId={offerId}
           vocabulary={vocabulary.data}
           currency={organisation.defaultCurrency}
@@ -356,6 +363,7 @@ function PurchaseForm({
   suppliers,
   items,
   offers,
+  locations,
   initialOfferId,
   vocabulary,
   currency,
@@ -364,6 +372,7 @@ function PurchaseForm({
   suppliers: TradingPartner[];
   items: CatalogueItem[];
   offers: SupplyRecord[];
+  locations: StorageLocation[];
   initialOfferId: string | null;
   vocabulary: Vocabulary;
   currency: string;
@@ -386,6 +395,12 @@ function PurchaseForm({
   const [partnerId, setPartnerId] = useState(startOffer?.partnerId ?? suppliers[0]?.id ?? '');
   const [purchaseDate, setPurchaseDate] = useState(todayLocal());
   const [receiveNow, setReceiveNow] = useState(true);
+  // What is shown is what is sent: the picked location, or the default (also when the list
+  // arrives after the form opened).
+  const [pickedLocation, setStorageLocationId] = useState('');
+  const storageLocationId = locations.some((l) => l.id === pickedLocation)
+    ? pickedLocation
+    : (locations.find((l) => l.isDefault)?.id ?? locations[0]?.id ?? '');
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<DraftLine[]>(() =>
     startOffer
@@ -438,6 +453,7 @@ function PurchaseForm({
           partnerId,
           purchaseDate,
           receiveNow,
+          ...(receiveNow && storageLocationId ? { storageLocationId } : {}),
           ...(notes.trim() ? { notes } : {}),
           lines: lines.map((line) => ({
             catalogueItemId: line.catalogueItemId,
@@ -654,6 +670,21 @@ function PurchaseForm({
               </span>
             </span>
           </label>
+          {receiveNow && locations.length > 1 ? (
+            <Field label="Receive into" className="sm:max-w-[280px]">
+              <Select
+                value={storageLocationId}
+                onChange={(e) => setStorageLocationId(e.target.value)}
+              >
+                {locations.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                    {l.isDefault ? ' (default)' : ''}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
 
           {error ? <Alert tone="danger">{error}</Alert> : null}
           <div className="flex flex-wrap items-center gap-3">

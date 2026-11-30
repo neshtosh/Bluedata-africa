@@ -58,6 +58,10 @@ export const PERMISSIONS = {
     product: 'samakios',
     description: 'View stock on hand, batches and their cost',
   },
+  'samakios.inventory.manage': {
+    product: 'samakios',
+    description: 'Record losses and stock counts, move stock, manage storage locations',
+  },
   'samakios.catalogue.manage': {
     product: 'samakios',
     description: 'Add, edit and archive catalogue items and their unit weights',
