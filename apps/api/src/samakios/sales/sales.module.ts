@@ -1,10 +1,17 @@
-import { endpoints, type CreateSaleSchema, type ListSalesQuerySchema } from '@blue/contracts';
+import {
+  endpoints,
+  type CreateSaleSchema,
+  type FulfilSaleSchema,
+  type ListSalesQuerySchema,
+} from '@blue/contracts';
 import type { Id } from '@blue/primitives';
-import { Body, Controller, Inject, Module, Param, Query } from '@nestjs/common';
+import { Body, Controller, Inject, Module, Param, Query, Req } from '@nestjs/common';
+import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import { Endpoint } from '../../kernel/contract/endpoint.decorator.js';
 import { ZodValidationPipe } from '../../kernel/validation/zod-validation.pipe.js';
-import { RequirePermission } from '../../platform/access/access-policy.js';
+import { assertPermission, RequirePermission } from '../../platform/access/access-policy.js';
+import { PaymentsModule } from '../payments/payments.module.js';
 import { SalesService } from './sales.service.js';
 
 const SAMAKIOS = { product: 'samakios' } as const;
@@ -33,7 +40,9 @@ export class SalesController {
   create(
     @Body(new ZodValidationPipe(endpoints.sales.create.body))
     body: z.output<typeof CreateSaleSchema>,
+    @Req() request: FastifyRequest,
   ) {
+    if (body.payment) assertPermission(request.blueAccess, 'samakios.payments.manage');
     return this.sales.create(body);
   }
 
@@ -42,8 +51,10 @@ export class SalesController {
   fulfil(
     @Param(new ZodValidationPipe(endpoints.sales.fulfil.params)) params: { saleId: string },
     @Body(new ZodValidationPipe(endpoints.sales.fulfil.body))
-    body: { version: number; storageLocationId?: string; dueDate?: string },
+    body: z.output<typeof FulfilSaleSchema>,
+    @Req() request: FastifyRequest,
   ) {
+    if (body.payment) assertPermission(request.blueAccess, 'samakios.payments.manage');
     return this.sales.fulfil(params.saleId as Id, body);
   }
 
@@ -57,5 +68,5 @@ export class SalesController {
   }
 }
 
-@Module({ controllers: [SalesController], providers: [SalesService] })
+@Module({ imports: [PaymentsModule], controllers: [SalesController], providers: [SalesService] })
 export class SalesModule {}

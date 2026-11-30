@@ -66,6 +66,14 @@ export const PERMISSIONS = {
     product: 'samakios',
     description: 'Record sales and quotes, fulfil and cancel them (fulfilling takes stock)',
   },
+  'samakios.payments.read': {
+    product: 'samakios',
+    description: 'View payments, advances and who owes whom',
+  },
+  'samakios.payments.manage': {
+    product: 'samakios',
+    description: 'Record, allocate and reverse payments (money in and out)',
+  },
   'samakios.inventory.manage': {
     product: 'samakios',
     description: 'Record losses and stock counts, move stock, manage storage locations',

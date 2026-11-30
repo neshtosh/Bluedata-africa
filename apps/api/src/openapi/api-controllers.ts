@@ -9,6 +9,7 @@ import {
   InventoryController,
   PurchasesController,
 } from '../samakios/purchases/purchases.module.js';
+import { PaymentsController } from '../samakios/payments/payments.module.js';
 import { SalesController } from '../samakios/sales/sales.module.js';
 import { SupplyController } from '../samakios/supply/supply.module.js';
 import { OpenApiController } from './openapi.controller.js';
@@ -34,6 +35,7 @@ export function apiControllers() {
     PurchasesController,
     InventoryController,
     SalesController,
+    PaymentsController,
     OpenApiController,
   ] as const;
 }

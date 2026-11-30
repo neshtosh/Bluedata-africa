@@ -11,8 +11,10 @@ import {
   membershipRoles,
   memberships,
   organisations,
+  payments,
   roles,
   subscriptions,
+  tradingPartners,
   users,
 } from '../src/schema/index.js';
 import { withTenantContext, withUserContext } from '../src/tenant-context.js';
@@ -264,12 +266,13 @@ describe('privileges and catalogue checks', () => {
     );
   });
 
-  it('the stock ledger, batches, invoices and sale allocations are append-only for the runtime role', async () => {
+  it('the stock ledger, batches, invoices, sale and payment allocations are append-only for the runtime role', async () => {
     const privileges = await db.execute<{ table: string; privilege: string; granted: boolean }>(
       sql`select t.name as table, p.name as privilege,
                  has_table_privilege('app_runtime', t.name, p.name) as granted
           from unnest(array['ops.inventory_movements', 'ops.batches', 'ops.invoices',
-                            'ops.sale_batch_allocations']) as t(name)
+                            'ops.sale_batch_allocations', 'ops.payment_allocations',
+                            'ops.payments']) as t(name)
           cross join unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) as p(name)`,
     );
     const granted = privileges.rows
@@ -283,9 +286,52 @@ describe('privileges and catalogue checks', () => {
       'ops.inventory_movements:SELECT',
       'ops.invoices:INSERT',
       'ops.invoices:SELECT',
+      'ops.payment_allocations:INSERT',
+      'ops.payment_allocations:SELECT',
+      'ops.payments:INSERT',
+      'ops.payments:SELECT',
       'ops.sale_batch_allocations:INSERT',
       'ops.sale_batch_allocations:SELECT',
     ]);
+  });
+
+  it('a payment can only be reversed, once: never edited, deleted or un-reversed', async () => {
+    const partnerId = newId();
+    const paymentId = newId();
+    await withTenantContext(db, tenantA, async (tx) => {
+      await tx.insert(tradingPartners).values({
+        id: partnerId,
+        organisationId: tenantA.organisationId,
+        kind: 'individual',
+        name: 'Fisher',
+        isSupplier: true,
+      });
+      await tx.insert(payments).values({
+        id: paymentId,
+        organisationId: tenantA.organisationId,
+        number: 'PAY-2026-000001',
+        direction: 'out',
+        partnerId,
+        paymentDate: '2026-11-30',
+        method: 'cash',
+        currency: 'KES',
+        amountMinor: 100_000n,
+      });
+    });
+    const update = (values: Partial<typeof payments.$inferInsert>) =>
+      withTenantContext(db, tenantA, (tx) =>
+        tx.update(payments).set(values).where(eq(payments.id, paymentId)),
+      );
+    await expectPgError(update({ amountMinor: 1n }), SQLSTATE.insufficientPrivilege);
+    await expectPgError(
+      withTenantContext(db, tenantA, (tx) => tx.delete(payments).where(eq(payments.id, paymentId))),
+      SQLSTATE.insufficientPrivilege,
+    );
+    await update({ reversedAt: new Date(), reversalReason: 'Wrong supplier', version: 2 });
+    await expectPgError(
+      update({ reversedAt: null, reversalReason: null, version: 3 }),
+      SQLSTATE.checkViolation,
+    );
   });
 
   it('seeds the correct currency minor units (UGX and RWF have none)', async () => {

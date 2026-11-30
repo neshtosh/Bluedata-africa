@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Uuid } from './common.js';
+import { DocumentPaymentSchema, PayNowSchema } from './payments.js';
 import { IsoDate, MoneyAmount, Quantity } from './supply.js';
 
 /** `quoted` (not delivered yet), `fulfilled` (stock left, invoice issued), `cancelled`. */
@@ -56,6 +57,8 @@ export const SaleSchema = z.object({
   margin: z.string().nullable(),
   notes: z.string().nullable(),
   invoice: InvoiceSummarySchema.nullable(),
+  /** What the buyer has paid against the invoice (null until fulfilled). */
+  payment: DocumentPaymentSchema.nullable(),
   fulfilledAt: z.iso.datetime({ offset: true }).nullable(),
   lines: z.array(SaleLineSchema),
   version: z.number().int(),
@@ -89,6 +92,8 @@ export const CreateSaleSchema = z.strictObject({
   /** When the buyer should pay; on or after the sale date. */
   dueDate: IsoDate.optional(),
   notes: z.string().trim().min(1).max(1000).optional(),
+  /** Paid on the spot (only with fulfilNow): recorded as money received for the invoice. */
+  payment: PayNowSchema.optional(),
   lines: z.array(CreateSaleLineSchema).min(1, 'Add at least one line').max(50),
 });
 export type CreateSale = z.input<typeof CreateSaleSchema>;
@@ -97,6 +102,8 @@ export const FulfilSaleSchema = z.strictObject({
   version: z.number().int().positive(),
   storageLocationId: Uuid.optional(),
   dueDate: IsoDate.optional(),
+  /** Paid on delivery: recorded as money received for the invoice. */
+  payment: PayNowSchema.optional(),
 });
 
 export const SaleActionSchema = z.strictObject({ version: z.number().int().positive() });

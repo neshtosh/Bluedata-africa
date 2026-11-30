@@ -50,7 +50,9 @@ export default function OrganisationLayout({ children }: { children: ReactNode }
                 ? 'Invoice'
                 : pathname.endsWith('/sales')
                   ? 'Sales'
-                  : 'Dashboard';
+                  : pathname.startsWith(`${base}/payments`)
+                    ? 'Payments'
+                    : 'Dashboard';
 
   return (
     <SessionGate onSignedOut={toSignIn}>
@@ -107,8 +109,11 @@ export default function OrganisationLayout({ children }: { children: ReactNode }
                       </NavItem>
                     </NavSection>
                     <NavSection label="Business">
-                      <NavItem icon={<IconFinance />} soon={soon}>
-                        <Link href={base}>Payments & expenses</Link>
+                      <NavItem
+                        icon={<IconFinance />}
+                        active={pathname.startsWith(`${base}/payments`)}
+                      >
+                        <Link href={`${base}/payments`}>Payments</Link>
                       </NavItem>
                       <NavItem icon={<IconPrices />} soon={soon}>
                         <Link href={base}>Reports</Link>

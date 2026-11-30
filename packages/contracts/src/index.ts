@@ -8,5 +8,6 @@ export * from './partners.js';
 export * from './supply.js';
 export * from './purchases.js';
 export * from './sales.js';
+export * from './payments.js';
 export * from './permissions.js';
 export * from './responses.js';

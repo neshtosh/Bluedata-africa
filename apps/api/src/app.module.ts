@@ -24,6 +24,7 @@ import { TenancyModule } from './platform/tenancy/tenancy.module.js';
 import { CatalogueModule } from './samakios/catalogue/catalogue.module.js';
 import { PartnersModule } from './samakios/partners/partners.module.js';
 import { PurchasesModule } from './samakios/purchases/purchases.module.js';
+import { PaymentsModule } from './samakios/payments/payments.module.js';
 import { SalesModule } from './samakios/sales/sales.module.js';
 import { SupplyModule } from './samakios/supply/supply.module.js';
 
@@ -61,6 +62,7 @@ export class AppModule {
         SupplyModule,
         PurchasesModule,
         SalesModule,
+        PaymentsModule,
         // The API description is public knowledge for partners, but production doesn't serve it.
         ...(config.NODE_ENV === 'production' ? [] : [OpenApiModule]),
         ...extraModules,

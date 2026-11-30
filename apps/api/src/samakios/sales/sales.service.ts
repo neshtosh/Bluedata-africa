@@ -1,4 +1,9 @@
-import type { CreateSaleSchema, ListSalesQuerySchema, Sale } from '@blue/contracts';
+import type {
+  CreateSaleSchema,
+  FulfilSaleSchema,
+  ListSalesQuerySchema,
+  Sale,
+} from '@blue/contracts';
 import {
   batches,
   catalogueItems,
@@ -28,6 +33,8 @@ import {
   mulDiv,
   sumKg,
 } from '../purchases/stock.js';
+import { documentPayment, paidByInvoice } from '../payments/ledger.js';
+import { PaymentsService, rethrowDuplicateReference } from '../payments/payments.service.js';
 import { nextNumber } from '../shared/document-numbers.js';
 import {
   formatMoney,
@@ -39,6 +46,7 @@ import {
 
 type CreateInput = z.output<typeof CreateSaleSchema>;
 type ListQuery = z.output<typeof ListSalesQuerySchema>;
+type FulfilInput = z.output<typeof FulfilSaleSchema>;
 type SaleRow = typeof salesOrders.$inferSelect;
 type LineRow = typeof salesLines.$inferSelect;
 
@@ -55,6 +63,7 @@ export class SalesService {
     @Inject(ReferenceService) private readonly reference: ReferenceService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
+    @Inject(PaymentsService) private readonly payments: PaymentsService,
   ) {}
 
   list(query: ListQuery): Promise<Sale[]> {
@@ -85,7 +94,8 @@ export class SalesService {
 
   async create(input: CreateInput): Promise<Sale> {
     const vocabulary = await this.reference.vocabulary();
-    return this.tenantDb.inTenant(async (tx) => {
+    // A duplicate transaction code (paid on the spot) becomes a 409, not a 500.
+    const pending = this.tenantDb.inTenant(async (tx) => {
       const settings = await orgSettings(tx);
       const saleDate = input.saleDate ?? settings.today;
       const errors: FieldError[] = [];
@@ -117,6 +127,14 @@ export class SalesService {
           path: 'dueDate',
           code: 'before_sale',
           message: 'Payment can only be due on or after the sale date',
+        });
+      }
+      if (input.payment && !input.fulfilNow) {
+        errors.push({
+          path: 'payment',
+          code: 'not_delivered',
+          message:
+            'Take payment with the sale only when the fish leaves now; otherwise on delivery',
         });
       }
 
@@ -242,15 +260,14 @@ export class SalesService {
             storageLocationId: input.storageLocationId,
           })
         : sale;
+      if (input.payment) await this.paidOnDelivery(tx, settings, input.payment, final);
       return (await withDetails(tx, [final], settings))[0] as Sale;
     });
+    return pending.catch(rethrowDuplicateReference);
   }
 
-  fulfil(
-    saleId: Id,
-    input: { version: number; storageLocationId?: string; dueDate?: string },
-  ): Promise<Sale> {
-    return this.tenantDb.inTenant(async (tx) => {
+  fulfil(saleId: Id, input: FulfilInput): Promise<Sale> {
+    const pending = this.tenantDb.inTenant(async (tx) => {
       const settings = await orgSettings(tx);
       const sale = await lockQuote(tx, saleId, input.version, 'fulfil');
       if (input.dueDate && input.dueDate < settings.today) {
@@ -272,7 +289,30 @@ export class SalesService {
         dueDate: input.dueDate ?? sale.dueDate ?? undefined,
         storageLocationId: input.storageLocationId,
       });
+      if (input.payment) await this.paidOnDelivery(tx, settings, input.payment, final);
       return (await withDetails(tx, [final], settings))[0] as Sale;
+    });
+    return pending.catch(rethrowDuplicateReference);
+  }
+
+  /** Paid when the fish left: money received from the buyer, settling the new invoice. */
+  private async paidOnDelivery(
+    tx: Transaction,
+    settings: OrgSettings,
+    payment: NonNullable<FulfilInput['payment']>,
+    sale: SaleRow,
+  ): Promise<void> {
+    const [invoice] = await tx
+      .select({ id: invoices.id, issueDate: invoices.issueDate, total: invoices.totalMinor })
+      .from(invoices)
+      .where(eq(invoices.salesOrderId, sale.id));
+    if (!invoice) throw new Error('fulfilled sale has no invoice');
+    await this.payments.recordForDocument(tx, settings, payment, {
+      kind: 'invoice',
+      id: invoice.id,
+      partnerId: sale.partnerId,
+      date: invoice.issueDate,
+      totalMinor: invoice.total,
     });
   }
 
@@ -585,6 +625,10 @@ async function withDetails(
         .orderBy(asc(batches.catchOrHarvestDate), asc(batches.number))
     : [];
   const saleInvoices = await tx.select().from(invoices).where(inArray(invoices.salesOrderId, ids));
+  const paid = await paidByInvoice(
+    tx,
+    saleInvoices.map((i) => i.id),
+  );
 
   return rows.map((row) => {
     const own = lines.filter((l) => l.salesOrderId === row.id);
@@ -610,6 +654,14 @@ async function withDetails(
             issueDate: invoice.issueDate,
             dueDate: invoice.dueDate,
           }
+        : null,
+      payment: invoice
+        ? documentPayment(
+            invoice.totalMinor,
+            paid.get(invoice.id) ?? 0n,
+            invoice.currency,
+            settings,
+          )
         : null,
       fulfilledAt: row.fulfilledAt?.toISOString() ?? null,
       lines: own.map((line) => ({

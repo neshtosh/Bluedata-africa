@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DocumentPaymentSchema, PayNowSchema } from './payments.js';
 import { Uuid } from './common.js';
 import { IsoDate, MoneyAmount, Quantity, SUPPLY_ORIGINS } from './supply.js';
 
@@ -34,6 +35,8 @@ export const PurchaseSchema = z.object({
   location: z.string().nullable(),
   notes: z.string().nullable(),
   confirmedAt: z.iso.datetime({ offset: true }).nullable(),
+  /** What has been paid to the supplier, once confirmed (null for drafts and cancelled). */
+  payment: DocumentPaymentSchema.nullable(),
   lines: z.array(PurchaseLineSchema),
   version: z.number().int(),
 });
@@ -68,6 +71,8 @@ export const CreatePurchaseSchema = z.strictObject({
   storageLocationId: Uuid.optional(),
   location: Text(160).optional(),
   notes: Text(1000).optional(),
+  /** Paid on the spot (only with receiveNow): recorded as a payment to the supplier. */
+  payment: PayNowSchema.optional(),
   lines: z
     .array(CreatePurchaseLineSchema)
     .min(1, 'Add at least one line')
@@ -89,6 +94,8 @@ export const PurchaseActionSchema = z.strictObject({ version: z.number().int().p
 export const ConfirmPurchaseSchema = z.strictObject({
   version: z.number().int().positive(),
   storageLocationId: Uuid.optional(),
+  /** Paid on arrival: recorded as a payment to the supplier. */
+  payment: PayNowSchema.optional(),
 });
 
 export const ListPurchasesQuerySchema = z.object({

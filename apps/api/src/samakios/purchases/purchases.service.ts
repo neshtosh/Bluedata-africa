@@ -1,6 +1,7 @@
 import type {
   CreatePurchaseSchema,
   ListPurchasesQuerySchema,
+  PayNowSchema,
   Purchase,
   SupplyOrigin,
 } from '@blue/contracts';
@@ -31,6 +32,8 @@ import {
   priceToMinor,
   type OrgSettings,
 } from '../shared/trading-rules.js';
+import { documentPayment, paidByPurchase } from '../payments/ledger.js';
+import { PaymentsService, rethrowDuplicateReference } from '../payments/payments.service.js';
 import { nextNumber } from '../shared/document-numbers.js';
 import { activeLocationId, defaultLocationId, sumKg } from './stock.js';
 
@@ -39,6 +42,7 @@ type ListQuery = z.output<typeof ListPurchasesQuerySchema>;
 type PurchaseRow = typeof purchases.$inferSelect;
 type LineRow = typeof purchaseLines.$inferSelect;
 type SupplyRow = typeof supplyRecords.$inferSelect;
+type PayNow = z.output<typeof PayNowSchema>;
 
 /**
  * Purchases (DATABASE.md §3.5 "Trading"): a spot purchase is recorded and received in one
@@ -53,6 +57,7 @@ export class PurchasesService {
     @Inject(ReferenceService) private readonly reference: ReferenceService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(OutboxService) private readonly outbox: OutboxService,
+    @Inject(PaymentsService) private readonly payments: PaymentsService,
   ) {}
 
   list(query: ListQuery): Promise<Purchase[]> {
@@ -75,7 +80,8 @@ export class PurchasesService {
 
   async create(input: CreateInput): Promise<Purchase> {
     const vocabulary = await this.reference.vocabulary();
-    return this.tenantDb.inTenant(async (tx) => {
+    // A duplicate transaction code (paid on the spot) becomes a 409, not a 500.
+    const pending = this.tenantDb.inTenant(async (tx) => {
       const settings = await orgSettings(tx);
       const purchaseDate = input.purchaseDate ?? settings.today;
       const errors: FieldError[] = [];
@@ -104,6 +110,13 @@ export class PurchasesService {
           path: 'purchaseDate',
           code: 'in_future',
           message: 'Fish received now cannot have a future purchase date',
+        });
+      }
+      if (input.payment && !input.receiveNow) {
+        errors.push({
+          path: 'payment',
+          code: 'not_received',
+          message: 'Pay on the spot only when the fish is received now; otherwise pay on arrival',
         });
       }
 
@@ -268,14 +281,20 @@ export class PurchasesService {
             await receivingLocation(tx, input.storageLocationId),
           )
         : purchase;
+      // Paid on the spot: dated with the purchase (a spot purchase may be entered a day late).
+      if (input.payment) await this.payFor(tx, settings, input.payment, final, purchaseDate);
       return (await withLines(tx, [final], settings))[0] as Purchase;
     });
+    return pending.catch(rethrowDuplicateReference);
   }
 
-  confirm(purchaseId: Id, version: number, storageLocationId?: string): Promise<Purchase> {
-    return this.tenantDb.inTenant(async (tx) => {
+  confirm(
+    purchaseId: Id,
+    input: { version: number; storageLocationId?: string; payment?: PayNow },
+  ): Promise<Purchase> {
+    const pending = this.tenantDb.inTenant(async (tx) => {
       const settings = await orgSettings(tx);
-      const purchase = await lockDraft(tx, purchaseId, version, 'confirm');
+      const purchase = await lockDraft(tx, purchaseId, input.version, 'confirm');
       const lines = await tx
         .select()
         .from(purchaseLines)
@@ -287,9 +306,29 @@ export class PurchasesService {
         lines,
         settings.today,
         settings,
-        await receivingLocation(tx, storageLocationId),
+        await receivingLocation(tx, input.storageLocationId),
       );
+      // Paid on arrival: today, whatever date the planned purchase carried.
+      if (input.payment) await this.payFor(tx, settings, input.payment, final, settings.today);
       return (await withLines(tx, [final], settings))[0] as Purchase;
+    });
+    return pending.catch(rethrowDuplicateReference);
+  }
+
+  /** A payment to the supplier settling this purchase, made when the fish was received. */
+  private payFor(
+    tx: Transaction,
+    settings: OrgSettings,
+    payment: PayNow,
+    purchase: PurchaseRow,
+    date: string,
+  ): Promise<void> {
+    return this.payments.recordForDocument(tx, settings, payment, {
+      kind: 'purchase',
+      id: purchase.id,
+      partnerId: purchase.partnerId,
+      date,
+      totalMinor: purchase.totalMinor,
     });
   }
 
@@ -497,6 +536,10 @@ async function withLines(
         .from(batches)
         .where(inArray(batches.purchaseLineId, lineIds))
     : [];
+  const paid = await paidByPurchase(
+    tx,
+    rows.filter((r) => r.status === 'confirmed').map((r) => r.id),
+  );
   return rows.map((row) => {
     const own = lines.filter((l) => l.purchaseId === row.id);
     const money = (minor: bigint) => formatMoney(minor, row.currency, settings);
@@ -512,6 +555,10 @@ async function withLines(
       location: row.location,
       notes: row.notes,
       confirmedAt: row.confirmedAt?.toISOString() ?? null,
+      payment:
+        row.status === 'confirmed'
+          ? documentPayment(row.totalMinor, paid.get(row.id) ?? 0n, row.currency, settings)
+          : null,
       lines: own.map((line) => {
         const batch = lineBatches.find((b) => b.lineId === line.id);
         return {

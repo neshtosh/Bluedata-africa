@@ -731,3 +731,115 @@ export const invoices = ops.table(
     tenantIsolationPolicy(t.organisationId),
   ],
 );
+
+/** `in`: money received (from a buyer); `out`: money paid (to a supplier, or an advance). */
+export const PAYMENT_DIRECTIONS = ['in', 'out'] as const;
+/** How the money moved. Mobile money (M-Pesa, MTN MoMo, Airtel Money) needs its transaction code. */
+export const PAYMENT_METHODS = ['cash', 'mobile_money', 'bank'] as const;
+
+/**
+ * Money in or out (DATABASE.md §3.5 "Trading"). Recorded by hand with the mobile-money or bank
+ * reference (no provider integration yet). Allocated to invoices (money in) or purchases (money
+ * out); what is not allocated is credit: an advance to a fisher, or a buyer's deposit, used
+ * against later documents. Payments are never edited or deleted: a mistake is reversed (with a
+ * reason), which also voids its allocations. The runtime role may update only the reversal
+ * columns, and only once (0018).
+ */
+export const payments = ops.table(
+  'payments',
+  {
+    id: idColumn(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id),
+    /** Per organisation and year: RCT-2026-000001 (money in), PAY-2026-000001 (money out). */
+    number: text('number').notNull(),
+    direction: text('direction', { enum: PAYMENT_DIRECTIONS }).notNull(),
+    partnerId: uuid('partner_id').notNull(),
+    paymentDate: date('payment_date').notNull(),
+    method: text('method', { enum: PAYMENT_METHODS }).notNull(),
+    /** M-Pesa / mobile-money transaction code, bank reference or cheque number. */
+    reference: text('reference'),
+    currency: char('currency', { length: 3 })
+      .notNull()
+      .references(() => currencies.code),
+    amountMinor: bigint('amount_minor', { mode: 'bigint' }).notNull(),
+    notes: text('notes'),
+    reversedAt: timestamp('reversed_at', { withTimezone: true }),
+    reversalReason: text('reversal_reason'),
+    createdAt: createdAt(),
+    version: version(),
+  },
+  (t) => [
+    unique('payments_org_id_key').on(t.organisationId, t.id),
+    unique('payments_org_number_key').on(t.organisationId, t.number),
+    foreignKey({
+      name: 'payments_partner_fk',
+      columns: [t.organisationId, t.partnerId],
+      foreignColumns: [tradingPartners.organisationId, tradingPartners.id],
+    }),
+    check('payments_direction_valid', oneOf(t.direction, PAYMENT_DIRECTIONS)),
+    check('payments_method_valid', oneOf(t.method, PAYMENT_METHODS)),
+    check('payments_amount_positive', sql`${t.amountMinor} > 0`),
+    check(
+      'payments_mobile_money_has_reference',
+      sql`${t.method} <> 'mobile_money' or ${t.reference} is not null`,
+    ),
+    check(
+      'payments_reversal_complete',
+      sql`(${t.reversedAt} is null) = (${t.reversalReason} is null)`,
+    ),
+    // The same M-Pesa code or bank reference can't be recorded twice (a common double entry).
+    uniqueIndex('payments_org_method_reference_key')
+      .on(t.organisationId, t.method, sql`upper(${t.reference})`)
+      .where(sql`${t.reference} is not null and ${t.reversedAt} is null`),
+    index('payments_org_partner_idx').on(t.organisationId, t.partnerId),
+    index('payments_org_date_idx').on(t.organisationId, t.paymentDate),
+    tenantIsolationPolicy(t.organisationId),
+  ],
+);
+
+/**
+ * How much of a payment settles which document: an invoice (money in) or a confirmed purchase
+ * (money out), exactly one. Append-only; allocations of a reversed payment no longer count.
+ * The service keeps the total within the payment and each document's outstanding amount, under
+ * row locks on the payment and the documents' parent rows.
+ */
+export const paymentAllocations = ops.table(
+  'payment_allocations',
+  {
+    id: idColumn(),
+    organisationId: uuid('organisation_id').notNull(),
+    paymentId: uuid('payment_id').notNull(),
+    invoiceId: uuid('invoice_id'),
+    purchaseId: uuid('purchase_id'),
+    amountMinor: bigint('amount_minor', { mode: 'bigint' }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'payment_allocations_payment_fk',
+      columns: [t.organisationId, t.paymentId],
+      foreignColumns: [payments.organisationId, payments.id],
+    }),
+    foreignKey({
+      name: 'payment_allocations_invoice_fk',
+      columns: [t.organisationId, t.invoiceId],
+      foreignColumns: [invoices.organisationId, invoices.id],
+    }),
+    foreignKey({
+      name: 'payment_allocations_purchase_fk',
+      columns: [t.organisationId, t.purchaseId],
+      foreignColumns: [purchases.organisationId, purchases.id],
+    }),
+    check(
+      'payment_allocations_one_document',
+      sql`num_nonnulls(${t.invoiceId}, ${t.purchaseId}) = 1`,
+    ),
+    check('payment_allocations_amount_positive', sql`${t.amountMinor} > 0`),
+    index('payment_allocations_org_payment_idx').on(t.organisationId, t.paymentId),
+    index('payment_allocations_org_invoice_idx').on(t.organisationId, t.invoiceId),
+    index('payment_allocations_org_purchase_idx').on(t.organisationId, t.purchaseId),
+    tenantIsolationPolicy(t.organisationId),
+  ],
+);

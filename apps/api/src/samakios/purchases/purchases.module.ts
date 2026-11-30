@@ -7,13 +7,16 @@ import {
   type UpdateStorageLocationSchema,
   type ListBatchesQuerySchema,
   type ListPurchasesQuerySchema,
+  type PayNowSchema,
 } from '@blue/contracts';
 import type { Id } from '@blue/primitives';
-import { Body, Controller, Inject, Module, Param, Query } from '@nestjs/common';
+import { Body, Controller, Inject, Module, Param, Query, Req } from '@nestjs/common';
+import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import { Endpoint } from '../../kernel/contract/endpoint.decorator.js';
 import { ZodValidationPipe } from '../../kernel/validation/zod-validation.pipe.js';
-import { RequirePermission } from '../../platform/access/access-policy.js';
+import { assertPermission, RequirePermission } from '../../platform/access/access-policy.js';
+import { PaymentsModule } from '../payments/payments.module.js';
 import { InventoryService } from './inventory.service.js';
 import { PurchasesService } from './purchases.service.js';
 
@@ -37,7 +40,9 @@ export class PurchasesController {
   create(
     @Body(new ZodValidationPipe(endpoints.purchases.create.body))
     body: z.output<typeof CreatePurchaseSchema>,
+    @Req() request: FastifyRequest,
   ) {
+    if (body.payment) assertPermission(request.blueAccess, 'samakios.payments.manage');
     return this.purchases.create(body);
   }
 
@@ -47,9 +52,11 @@ export class PurchasesController {
     @Param(new ZodValidationPipe(endpoints.purchases.confirm.params))
     params: { purchaseId: string },
     @Body(new ZodValidationPipe(endpoints.purchases.confirm.body))
-    body: { version: number; storageLocationId?: string },
+    body: { version: number; storageLocationId?: string; payment?: z.output<typeof PayNowSchema> },
+    @Req() request: FastifyRequest,
   ) {
-    return this.purchases.confirm(params.purchaseId as Id, body.version, body.storageLocationId);
+    if (body.payment) assertPermission(request.blueAccess, 'samakios.payments.manage');
+    return this.purchases.confirm(params.purchaseId as Id, body);
   }
 
   @RequirePermission('samakios.purchases.manage', SAMAKIOS)
@@ -136,6 +143,7 @@ export class InventoryController {
 }
 
 @Module({
+  imports: [PaymentsModule],
   controllers: [PurchasesController, InventoryController],
   providers: [PurchasesService, InventoryService],
 })

@@ -120,6 +120,20 @@
       "when": 1796032816604,
       "tag": "0016_sales_due_date",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796038472149,
+      "tag": "0017_payments",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796038474673,
+      "tag": "0018_payments_rls_append_only",
+      "breakpoints": true
     }
   ]
 }

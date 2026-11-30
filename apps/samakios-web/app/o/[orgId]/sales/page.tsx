@@ -38,6 +38,15 @@ import {
   sumKg,
   todayLocal,
 } from '../../../lib/numbers';
+import {
+  MONEY_KEYS,
+  NO_PAYMENT,
+  payNowBody,
+  PayNowFields,
+  payNowIncomplete,
+  PaymentStatus,
+  type PayNowState,
+} from '../../../lib/payments';
 import { useMembership } from '../organisation-context';
 
 type Tab = SaleStatus | 'all';
@@ -246,7 +255,7 @@ function SalesTable({
       setError(describeError(caught, t));
     }
     await Promise.all(
-      ['sales', 'inventory'].map((key) =>
+      ['inventory', ...MONEY_KEYS].map((key) =>
         queryClient.invalidateQueries({ queryKey: ['orgs', organisation.id, key] }),
       ),
     );
@@ -269,6 +278,7 @@ function SalesTable({
               <th className="px-5 py-2.5 text-right font-medium">Total</th>
               <th className="px-5 py-2.5 text-right font-medium">Margin</th>
               <th className="px-5 py-2.5 font-medium">Status</th>
+              <th className="px-5 py-2.5 font-medium">Paid</th>
               <th className="px-5 py-2.5" />
             </tr>
           </thead>
@@ -332,6 +342,9 @@ function SalesTable({
                       {STATUS_BADGE[sale.status].label}
                     </Badge>
                   </td>
+                  <td className="px-5 py-3">
+                    <PaymentStatus payment={sale.payment} currency={sale.currency} />
+                  </td>
                   <td className="whitespace-nowrap px-5 py-3 text-right">
                     <div className="flex justify-end gap-1.5">
                       {sale.invoice ? (
@@ -393,10 +406,12 @@ function SaleForm({
   currency: string;
   onDone: (saved: Sale | null) => void;
 }) {
-  const { organisation } = useMembership();
+  const { organisation, permissions } = useMembership();
   const api = useApi();
   const queryClient = useQueryClient();
   const { t } = useI18n();
+  const canPay = permissions.includes('samakios.payments.manage');
+  const [payNow, setPayNow] = useState<PayNowState>(NO_PAYMENT);
 
   // Items in stock first, so the form opens on something that can be sold.
   const inStockItemIds = new Set(stock.map((b) => b.catalogueItemId));
@@ -470,6 +485,7 @@ function SaleForm({
           ...(dueDate ? { dueDate } : {}),
           ...(fulfilNow && fromLocation ? { storageLocationId: fromLocation } : {}),
           ...(notes.trim() ? { notes: notes.trim() } : {}),
+          ...(fulfilNow && payNowBody(payNow) ? { payment: payNowBody(payNow) } : {}),
           lines: lines.map((line) => ({
             catalogueItemId: line.catalogueItemId,
             quantity: line.quantity.trim().replace(/,/g, ''),
@@ -480,7 +496,7 @@ function SaleForm({
         },
       });
       await Promise.all(
-        ['sales', 'inventory'].map((key) =>
+        ['inventory', ...MONEY_KEYS].map((key) =>
           queryClient.invalidateQueries({ queryKey: ['orgs', organisation.id, key] }),
         ),
       );
@@ -499,9 +515,9 @@ function SaleForm({
     }
   }
 
-  const incomplete = lines.some(
-    (l) => !l.catalogueItemId || !l.quantity.trim() || !l.unitPrice.trim(),
-  );
+  const incomplete =
+    lines.some((l) => !l.catalogueItemId || !l.quantity.trim() || !l.unitPrice.trim()) ||
+    (fulfilNow && payNowIncomplete(payNow));
 
   return (
     <Card>
@@ -683,6 +699,15 @@ function SaleForm({
               </span>
             </span>
           </label>
+          {fulfilNow && canPay ? (
+            <PayNowFields
+              value={payNow}
+              onChange={setPayNow}
+              currency={currency}
+              direction="in"
+              errors={fieldErrors}
+            />
+          ) : null}
 
           {error ? <Alert tone="danger">{error}</Alert> : null}
           <div className="flex flex-wrap items-center gap-3">

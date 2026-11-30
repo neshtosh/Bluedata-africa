@@ -21,8 +21,8 @@ import { useMembership } from './organisation-context';
 
 const NEXT_STEPS = [
   {
-    title: 'Payments, advances and expenses',
-    detail: 'What you owe suppliers, what buyers owe you, and your margins.',
+    title: 'Expenses and margins after costs',
+    detail: 'Transport, ice, levies and wages, and what you really made.',
   },
   {
     title: 'Record purchases offline',
@@ -49,6 +49,11 @@ export default function DashboardPage() {
     queryFn: () =>
       api.call(endpoints.purchases.list, { params: { orgId: organisation.id }, query: {} }),
     enabled: permissions.includes('samakios.purchases.read'),
+  });
+  const balances = useQuery({
+    queryKey: ['orgs', organisation.id, 'balances'],
+    queryFn: () => api.call(endpoints.payments.balances, { params: { orgId: organisation.id } }),
+    enabled: permissions.includes('samakios.payments.read'),
   });
   const items = useQuery({
     queryKey: ['orgs', organisation.id, 'catalogue'],
@@ -145,9 +150,18 @@ export default function DashboardPage() {
         />
         <KpiTile
           label="Owed to you"
-          value={null}
+          value={balances.data ? grouped(balances.data.receivable) : null}
           unit={currency}
-          footnote="Comes with payments (next)"
+          footnote={
+            balances.data ? (
+              <Link href={`${base}/payments`} className="hover:underline">
+                Overdue {currency} {grouped(balances.data.overdue)} · you owe{' '}
+                {grouped(balances.data.payable)}
+              </Link>
+            ) : (
+              'No figures yet'
+            )
+          }
         />
       </section>
 

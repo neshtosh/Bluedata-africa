@@ -91,4 +91,5 @@ export const SQLSTATE = {
   insufficientPrivilege: '42501', // also raised for RLS WITH CHECK violations
   foreignKeyViolation: '23503',
   exclusionViolation: '23P01',
+  checkViolation: '23514', // also raised by triggers that refuse a change
 } as const;

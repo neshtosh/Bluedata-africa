@@ -1,5 +1,6 @@
 import type { PermissionKey } from '@blue/contracts';
 import { SetMetadata } from '@nestjs/common';
+import { AppError } from '../../kernel/errors/app-error.js';
 
 export type ProductCode = 'samakios' | 'bluedata';
 
@@ -35,3 +36,21 @@ export const RequirePermission = (
     permission,
     ...(options.product === undefined ? {} : { product: options.product }),
   } satisfies AccessPolicy);
+
+/**
+ * For a second permission that only some requests need (e.g. recording a payment along with a
+ * sale): call from the handler, after the guard has loaded the caller's access.
+ */
+export function assertPermission(
+  access: { permissions: ReadonlySet<PermissionKey> } | undefined,
+  permission: PermissionKey,
+): void {
+  if (!access?.permissions.has(permission)) {
+    throw new AppError({
+      status: 403,
+      code: 'FORBIDDEN',
+      title: 'Not permitted',
+      detail: `Requires the ${permission} permission.`,
+    });
+  }
+}

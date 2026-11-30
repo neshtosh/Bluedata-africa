@@ -38,6 +38,15 @@ import {
   previewLineTotal,
   todayLocal,
 } from '../../../lib/numbers';
+import {
+  MONEY_KEYS,
+  NO_PAYMENT,
+  payNowBody,
+  PayNowFields,
+  payNowIncomplete,
+  PaymentStatus,
+  type PayNowState,
+} from '../../../lib/payments';
 import { useMembership } from '../organisation-context';
 
 type Tab = PurchaseStatus | 'all';
@@ -284,6 +293,7 @@ function PurchasesTable({
               <th className="px-5 py-2.5 text-right font-medium">Weight</th>
               <th className="px-5 py-2.5 text-right font-medium">Total</th>
               <th className="px-5 py-2.5 font-medium">Status</th>
+              <th className="px-5 py-2.5 font-medium">Paid</th>
               {canManage ? <th className="px-5 py-2.5" /> : null}
             </tr>
           </thead>
@@ -322,6 +332,9 @@ function PurchasesTable({
                   <Badge tone={STATUS_BADGE[purchase.status].tone}>
                     {STATUS_BADGE[purchase.status].label}
                   </Badge>
+                </td>
+                <td className="px-5 py-3">
+                  <PaymentStatus payment={purchase.payment} currency={purchase.currency} />
                 </td>
                 {canManage ? (
                   <td className="space-x-2 whitespace-nowrap px-5 py-3 text-right">
@@ -378,10 +391,12 @@ function PurchaseForm({
   currency: string;
   onDone: (saved: Purchase | null) => void;
 }) {
-  const { organisation } = useMembership();
+  const { organisation, permissions } = useMembership();
   const api = useApi();
   const queryClient = useQueryClient();
   const { t } = useI18n();
+  const canPay = permissions.includes('samakios.payments.manage');
+  const [payNow, setPayNow] = useState<PayNowState>(NO_PAYMENT);
 
   const startOffer = offers.find((o) => o.id === initialOfferId && !o.expired);
   const lineFor = (key: number, item: CatalogueItem | undefined): DraftLine => ({
@@ -455,6 +470,7 @@ function PurchaseForm({
           receiveNow,
           ...(receiveNow && storageLocationId ? { storageLocationId } : {}),
           ...(notes.trim() ? { notes } : {}),
+          ...(receiveNow && payNowBody(payNow) ? { payment: payNowBody(payNow) } : {}),
           lines: lines.map((line) => ({
             catalogueItemId: line.catalogueItemId,
             quantity: line.quantity.trim().replace(/,/g, ''),
@@ -465,7 +481,7 @@ function PurchaseForm({
         },
       });
       await Promise.all(
-        ['purchases', 'inventory', 'supply'].map((key) =>
+        ['inventory', 'supply', ...MONEY_KEYS].map((key) =>
           queryClient.invalidateQueries({ queryKey: ['orgs', organisation.id, key] }),
         ),
       );
@@ -685,10 +701,23 @@ function PurchaseForm({
               </Select>
             </Field>
           ) : null}
+          {receiveNow && canPay ? (
+            <PayNowFields
+              value={payNow}
+              onChange={setPayNow}
+              currency={currency}
+              direction="out"
+              errors={fieldErrors}
+            />
+          ) : null}
 
           {error ? <Alert tone="danger">{error}</Alert> : null}
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" loading={busy} disabled={!partnerId || incomplete}>
+            <Button
+              type="submit"
+              loading={busy}
+              disabled={!partnerId || incomplete || (receiveNow && payNowIncomplete(payNow))}
+            >
               {receiveNow ? 'Record purchase' : 'Save draft'}
             </Button>
             <Button type="button" variant="ghost" onClick={() => onDone(null)}>
