@@ -27,7 +27,10 @@ $compose = Join-Path $here 'docker-compose.yml'
 $envFile = Join-Path $here '.env.pilot'
 
 function Invoke-Compose {
-  param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Arguments)
+  # A plain function on purpose: with a [Parameter] attribute PowerShell adds its common
+  # parameters, and `-d` (as in `up -d` or `pg_dump -d blue`) would bind to -Debug instead of
+  # reaching docker. $args passes every argument through untouched.
+  $Arguments = $args
   # docker compose prints progress on stderr. Windows PowerShell 5.1 turns redirected stderr into
   # errors, so judge success by the exit code only.
   $previous = $ErrorActionPreference
